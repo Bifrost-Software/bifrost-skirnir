@@ -1,0 +1,333 @@
+import * as vscode from 'vscode';
+import { spawn, exec, execFile, ChildProcess } from 'child_process';
+
+export type ServerState = 'stopped' | 'starting' | 'running' | 'external' | 'error';
+
+/** A one-time login link. T3 accepts it once, and only for a few minutes. */
+interface Pairing {
+  url: string;
+  expiresAt: number;
+}
+
+// Both `t3 serve` and `t3 pair` print this line. Require the newline so a half-received URL isn't used.
+const PAIRING_RE = /^Pairing URL:\s*(https?:\/\/\S+)\r?\n/m;
+// A T3 background service prints no token, only its address and a hint to run `t3 pair`.
+const SERVICE_RE = /^Connection string:\s*(https?:\/\/\S+)\r?\n[\s\S]*?Run `t3 pair`/m;
+const PROJECT_EXISTS_RE = /ProjectAlreadyExistsError/;
+const ALREADY_RUNNING_RE = /ServerAlreadyRunningError|server (?:already owns|is already running)/i;
+// Strip ANSI colour/cursor codes before matching.
+// eslint-disable-next-line no-control-regex
+const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
+// A little under T3's 5 minutes.
+const PAIRING_LIFETIME_MS = 4.5 * 60 * 1000;
+
+/**
+ * Starts and stops the T3 Code server for the current workspace,
+ * or points at an already-running one.
+ */
+export class T3Server implements vscode.Disposable {
+  private proc?: ChildProcess;
+  private pending?: Promise<string>;
+  private pairing?: Pairing;
+  private _state: ServerState = 'stopped';
+  private _url?: string;
+  private _error?: string;
+
+  private readonly _onDidChange = new vscode.EventEmitter<void>();
+  readonly onDidChange = this._onDidChange.event;
+
+  constructor(private readonly output: vscode.OutputChannel) {}
+
+  get state(): ServerState {
+    return this._state;
+  }
+  /** Address of the server, without any login token. */
+  get url(): string | undefined {
+    return this._url;
+  }
+  get lastError(): string | undefined {
+    return this._error;
+  }
+
+  /** Returns the address of a running server, starting one if needed. */
+  async start(): Promise<string> {
+    const cfg = vscode.workspace.getConfiguration('t3');
+    const configured = cfg.get<string>('serverUrl', '').trim();
+    if (configured) {
+      return this.useConfiguredUrl(configured);
+    }
+    if (this._state === 'running' && this._url) {
+      return this._url;
+    }
+    if (this.pending) {
+      return this.pending;
+    }
+    // A server we didn't start can disappear without us noticing.
+    if (this._state === 'external' && this._url && (await isReachable(this._url))) {
+      return this._url;
+    }
+    this.pending ??= this.spawnServer(cfg).finally(() => {
+      this.pending = undefined;
+    });
+    return this.pending;
+  }
+
+  /** Hands out the unused login link from startup, if there still is one. */
+  takePairingUrl(): string | undefined {
+    const pairing = this.pairing;
+    this.pairing = undefined;
+    return pairing && pairing.expiresAt > Date.now() ? pairing.url : undefined;
+  }
+
+  /** Asks the running server for a new one-time login link. */
+  createPairingUrl(): Promise<string> {
+    const command = vscode.workspace.getConfiguration('t3').get<string>('pairCommand', 'npx -y t3@latest pair').trim();
+    this.output.appendLine(`[t3-vscode] Pairing: ${command}`);
+    return new Promise((resolve, reject) => {
+      exec(command, { cwd: workspaceFolder(), env: childEnv(), windowsHide: true, timeout: 60_000 }, (err, stdout, stderr) => {
+        const text = `${stdout}\n${stderr}`.replace(ANSI_RE, '');
+        const match = text.match(PAIRING_RE);
+        if (match) {
+          resolve(match[1]);
+          return;
+        }
+        this.output.appendLine(text);
+        reject(new Error(`"${command}" didn't return a pairing link${err ? ` (${err.message.split('\n')[0]})` : ''}.`));
+      });
+    });
+  }
+
+  /** Registers the open folder as a T3 project. A failure is logged and doesn't stop T3 from opening. */
+  private addWorkspaceProject(): Promise<void> {
+    const cfg = vscode.workspace.getConfiguration('t3');
+    const folder = workspaceFolder();
+    if (!folder || !cfg.get<boolean>('addWorkspaceProject', true)) {
+      return Promise.resolve();
+    }
+    const command = `${cfg.get<string>('projectCommand', 'npx -y t3@latest project add').trim()} ${quote(folder)}`;
+    this.output.appendLine(`[t3-vscode] Adding project: ${command}`);
+    return new Promise((resolve) => {
+      exec(command, { cwd: folder, env: childEnv(), windowsHide: true, timeout: 60_000 }, (err, stdout, stderr) => {
+        const text = `${stdout}\n${stderr}`.replace(ANSI_RE, '').trim();
+        if (!err) {
+          this.output.appendLine(`[t3-vscode] ${text}`);
+        } else if (PROJECT_EXISTS_RE.test(text)) {
+          this.output.appendLine('[t3-vscode] The folder is already a T3 project.');
+        } else {
+          this.output.appendLine(`[t3-vscode] Couldn't add the project:\n${text || err.message}`);
+          void vscode.window.showWarningMessage('T3 started, but this folder wasn\'t added as a project. See "T3: Show Server Output".');
+        }
+        resolve();
+      });
+    });
+  }
+
+  async stop(): Promise<void> {
+    const proc = this.proc;
+    this.proc = undefined;
+    this.pairing = undefined;
+    if (!proc || proc.pid === undefined) {
+      this.setState('stopped');
+      return;
+    }
+    this.output.appendLine('[t3-vscode] Stopping T3 server…');
+    await killTree(proc);
+    this.setState('stopped');
+  }
+
+  async restart(): Promise<string> {
+    await this.stop();
+    return this.start();
+  }
+
+  dispose(): void {
+    const keep = vscode.workspace.getConfiguration('t3').get<boolean>('keepServerRunning', false);
+    if (!keep) {
+      void this.stop();
+    }
+    this._onDidChange.dispose();
+  }
+
+  private useConfiguredUrl(configured: string): string {
+    const url = new URL(configured);
+    // A pasted pairing link logs in once; after that only its address is useful.
+    if (url.hash.startsWith('#token=')) {
+      const address = url.origin;
+      if (this._url !== address) {
+        this.pairing = { url: configured, expiresAt: Date.now() + PAIRING_LIFETIME_MS };
+        this.setState('external', address);
+      }
+      return address;
+    }
+    if (this._url !== configured) {
+      this.setState('external', configured);
+    }
+    return configured;
+  }
+
+  private spawnServer(cfg: vscode.WorkspaceConfiguration): Promise<string> {
+    const base = cfg.get<string>('command', 'npx -y t3@latest serve').trim();
+    const folder = workspaceFolder();
+    const command =
+      cfg.get<boolean>('passWorkspaceFolder', false) && folder ? `${base} ${quote(folder)}` : base;
+    const timeoutMs = Math.max(10, cfg.get<number>('startupTimeoutSeconds', 120)) * 1000;
+
+    this.pairing = undefined;
+    this.setState('starting');
+    this.output.appendLine(`[t3-vscode] Starting: ${command}`);
+    this.output.appendLine(`[t3-vscode] Working folder: ${folder ?? '(none, using extension host cwd)'}`);
+
+    return new Promise<string>((resolve, reject) => {
+      const proc = spawn(command, {
+        cwd: folder,
+        shell: true,
+        windowsHide: true,
+        // On macOS/Linux, own process group so we can kill npx + node together.
+        detached: process.platform !== 'win32',
+        env: childEnv(),
+      });
+      this.proc = proc;
+
+      let settled = false;
+      let tail = '';
+
+      const fail = (message: string) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        this.setState('error', undefined, message);
+        reject(new Error(message));
+      };
+
+      const ready = (state: 'running' | 'external', address: string, pairingUrl?: string) => {
+        settled = true;
+        clearTimeout(timer);
+        if (pairingUrl) {
+          this.pairing = { url: pairingUrl, expiresAt: Date.now() + PAIRING_LIFETIME_MS };
+        }
+        this.output.appendLine(`\n[t3-vscode] T3 is ready at ${address}.`);
+        this.setState(state, address);
+        // Add the project before resolving, so it's there when the UI opens.
+        void this.addWorkspaceProject().then(() => resolve(address));
+      };
+
+      const timer = setTimeout(() => {
+        if (this.proc === proc) {
+          this.proc = undefined;
+          void killTree(proc);
+        }
+        fail(
+          `T3 didn't finish starting within ${timeoutMs / 1000}s. ` +
+            'Check "T3: Show Server Output", or set t3.serverUrl to a server you started yourself.'
+        );
+      }, timeoutMs);
+
+      const onData = (chunk: Buffer) => {
+        const text = chunk.toString();
+        this.output.append(text);
+        if (settled) {
+          return;
+        }
+        // Keep a rolling buffer so a line split across chunks is still found.
+        tail = (tail + text.replace(ANSI_RE, '')).slice(-8000);
+        const pairing = tail.match(PAIRING_RE);
+        if (pairing) {
+          ready('running', new URL(pairing[1]).origin, pairing[1]);
+          return;
+        }
+        const service = tail.match(SERVICE_RE);
+        if (service) {
+          ready('running', new URL(service[1]).origin);
+        }
+      };
+
+      proc.stdout?.on('data', onData);
+      proc.stderr?.on('data', onData);
+
+      proc.on('error', (err) => {
+        this.output.appendLine(`[t3-vscode] Failed to start: ${err.message}`);
+        fail(`Couldn't run "${command}": ${err.message}`);
+      });
+
+      // 'close' rather than 'exit', so all output has arrived before we read it.
+      proc.on('close', (code, signal) => {
+        this.output.appendLine(`[t3-vscode] T3 exited (code ${code ?? '-'}, signal ${signal ?? '-'}).`);
+        const ours = this.proc === proc;
+        if (ours) {
+          this.proc = undefined;
+        }
+        if (settled) {
+          if (ours && this._state === 'running') {
+            this.setState('stopped');
+          }
+          return;
+        }
+        if (ours && ALREADY_RUNNING_RE.test(tail)) {
+          // Someone else's server holds T3's data folder: connect to it instead.
+          clearTimeout(timer);
+          this.output.appendLine('[t3-vscode] A T3 server is already running; connecting to it.');
+          this.createPairingUrl().then(
+            (url) => ready('external', new URL(url).origin, url),
+            (err: Error) => fail(`A T3 server is already running, but pairing with it failed: ${err.message}`)
+          );
+          return;
+        }
+        fail(`T3 exited before it was ready (code ${code}). See "T3: Show Server Output".`);
+      });
+    });
+  }
+
+  private setState(state: ServerState, url?: string, error?: string) {
+    this._state = state;
+    this._url = state === 'running' || state === 'external' ? url : undefined;
+    this._error = error;
+    this._onDidChange.fire();
+  }
+}
+
+function workspaceFolder(): string | undefined {
+  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+}
+
+/** Quotes a path for the shell. In POSIX double quotes, "$(…)" in a folder name would run. */
+function quote(path: string): string {
+  return process.platform === 'win32' ? `"${path}"` : `'${path.replace(/'/g, `'\\''`)}'`;
+}
+
+function childEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' };
+}
+
+async function isReachable(url: string): Promise<boolean> {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(3000) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function killTree(proc: ChildProcess): Promise<void> {
+  return new Promise((resolve) => {
+    const pid = proc.pid!;
+    const done = () => resolve();
+    proc.once('exit', done);
+    setTimeout(done, 5000);
+    try {
+      if (process.platform === 'win32') {
+        // shell:true on Windows means cmd.exe -> npx -> node -> t3.exe; /T kills the whole tree.
+        execFile('taskkill', ['/pid', String(pid), '/T', '/F'], () => undefined);
+      } else {
+        process.kill(-pid, 'SIGTERM');
+      }
+    } catch {
+      try {
+        proc.kill();
+      } catch {
+        /* already gone */
+      }
+    }
+  });
+}

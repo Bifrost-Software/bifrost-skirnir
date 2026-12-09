@@ -1,0 +1,122 @@
+{
+  "name": "t3-code-vscode",
+  "displayName": "T3 Code for VS Code",
+  "description": "Runs the T3 Code control plane for your workspace and opens its UI in VS Code's browser.",
+  "version": "0.2.0",
+  "publisher": "milovanloon",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "AI",
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "t3.openPanel",
+        "title": "Open",
+        "category": "T3",
+        "icon": "$(hubot)"
+      },
+      {
+        "command": "t3.pairBrowser",
+        "title": "Pair Browser Again",
+        "category": "T3"
+      },
+      {
+        "command": "t3.startServer",
+        "title": "Start Server",
+        "category": "T3"
+      },
+      {
+        "command": "t3.stopServer",
+        "title": "Stop Server",
+        "category": "T3"
+      },
+      {
+        "command": "t3.restartServer",
+        "title": "Restart Server",
+        "category": "T3"
+      },
+      {
+        "command": "t3.openInBrowser",
+        "title": "Open in External Browser",
+        "category": "T3"
+      },
+      {
+        "command": "t3.showOutput",
+        "title": "Show Server Output",
+        "category": "T3"
+      }
+    ],
+    "configuration": {
+      "title": "T3 Code",
+      "properties": {
+        "t3.command": {
+          "type": "string",
+          "default": "npx -y t3@latest serve",
+          "markdownDescription": "Command that starts the T3 server without opening a browser. Use `t3 serve` if you installed the `t3` CLI globally (faster startup than npx). Run from the first workspace folder."
+        },
+        "t3.pairCommand": {
+          "type": "string",
+          "default": "npx -y t3@latest pair",
+          "markdownDescription": "Command that prints a one-time login link for the running server. Keep it in step with `#t3.command#` (for example `t3 pair`)."
+        },
+        "t3.addWorkspaceProject": {
+          "type": "boolean",
+          "default": true,
+          "description": "Add the open folder as a T3 project when the server starts. Not used with t3.serverUrl."
+        },
+        "t3.projectCommand": {
+          "type": "string",
+          "default": "npx -y t3@latest project add",
+          "markdownDescription": "Command that adds a T3 project; the folder path is appended. Keep it in step with `#t3.command#` (for example `t3 project add`)."
+        },
+        "t3.passWorkspaceFolder": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "Append the workspace folder path to `#t3.command#` (like `t3 serve \"E:\\my-project\"`). T3 uses it as the working folder for agent sessions."
+        },
+        "t3.serverUrl": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Connect to an already-running T3 server (for example one started with `t3 up`) instead of starting one. Example: `http://localhost:3773`, or a pairing link from `t3 pair`. When set, the extension never starts or stops a server."
+        },
+        "t3.autoStart": {
+          "type": "boolean",
+          "default": false,
+          "description": "Start the T3 server when VS Code opens a workspace."
+        },
+        "t3.keepServerRunning": {
+          "type": "boolean",
+          "default": false,
+          "description": "Leave the T3 server running when VS Code closes (useful if you also control agents from your phone)."
+        },
+        "t3.startupTimeoutSeconds": {
+          "type": "number",
+          "default": 120,
+          "minimum": 10,
+          "description": "How long to wait for T3 to start. The first npx run downloads T3, so give it time."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.0.0",
+    "typescript": "^5.4.0"
+  }
+}
