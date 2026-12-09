@@ -14,7 +14,7 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension t3-code-vscode-0.2.0.vsix
+code --install-extension t3-code-vscode-0.2.1.vsix
 ```
 
 ## Commands
@@ -28,6 +28,8 @@ code --install-extension t3-code-vscode-0.2.0.vsix
 | T3: Show Server Output | T3's log. It contains login tokens, so don't share it |
 
 ## Settings
+
+If you leave the three commands at their defaults and `~/.t3/bin/t3` exists (the desktop app and the installer put it there), the extension uses it instead of `npx`. That needs no Node.js and matches your installed T3.
 
 | Setting | Default | Notes |
 |---|---|---|

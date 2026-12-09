@@ -2,7 +2,7 @@
   "name": "t3-code-vscode",
   "displayName": "T3 Code for VS Code",
   "description": "Runs the T3 Code control plane for your workspace and opens its UI in VS Code's browser.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "milovanloon",
   "license": "MIT",
   "engines": {
@@ -61,12 +61,12 @@
         "t3.command": {
           "type": "string",
           "default": "npx -y t3@latest serve",
-          "markdownDescription": "Command that starts the T3 server without opening a browser. Use `t3 serve` if you installed the `t3` CLI globally (faster startup than npx). Run from the first workspace folder."
+          "markdownDescription": "Command that starts the T3 server without opening a browser. Left at the default, an installed `~/.t3/bin/t3` is used instead of npx when present. Use `t3 serve` if you installed the `t3` CLI globally (faster startup than npx). Run from the first workspace folder."
         },
         "t3.pairCommand": {
           "type": "string",
           "default": "npx -y t3@latest pair",
-          "markdownDescription": "Command that prints a one-time login link for the running server. Keep it in step with `#t3.command#` (for example `t3 pair`)."
+          "markdownDescription": "Command that prints a one-time login link for the running server. Left at the default, an installed `~/.t3/bin/t3` is used instead of npx when present. Keep it in step with `#t3.command#` (for example `t3 pair`)."
         },
         "t3.addWorkspaceProject": {
           "type": "boolean",
@@ -76,7 +76,7 @@
         "t3.projectCommand": {
           "type": "string",
           "default": "npx -y t3@latest project add",
-          "markdownDescription": "Command that adds a T3 project; the folder path is appended. Keep it in step with `#t3.command#` (for example `t3 project add`)."
+          "markdownDescription": "Command that adds a T3 project; the folder path is appended. Left at the default, an installed `~/.t3/bin/t3` is used instead of npx when present. Keep it in step with `#t3.command#` (for example `t3 project add`)."
         },
         "t3.passWorkspaceFolder": {
           "type": "boolean",

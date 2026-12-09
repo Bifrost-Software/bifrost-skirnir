@@ -1,5 +1,8 @@
 import * as vscode from 'vscode';
 import { spawn, exec, execFile, ChildProcess } from 'child_process';
+import { existsSync } from 'fs';
+import { homedir } from 'os';
+import { join } from 'path';
 
 export type ServerState = 'stopped' | 'starting' | 'running' | 'external' | 'error';
 
@@ -14,6 +17,8 @@ const PAIRING_RE = /^Pairing URL:\s*(https?:\/\/\S+)\r?\n/m;
 // A T3 background service prints no token, only its address and a hint to run `t3 pair`.
 const SERVICE_RE = /^Connection string:\s*(https?:\/\/\S+)\r?\n[\s\S]*?Run `t3 pair`/m;
 const PROJECT_EXISTS_RE = /ProjectAlreadyExistsError/;
+// cmd.exe and POSIX shells word a missing program differently.
+const NOT_FOUND_RE = /is not recognized as an internal or external command|command not found|: not found/i;
 const ALREADY_RUNNING_RE = /ServerAlreadyRunningError|server (?:already owns|is already running)/i;
 // Strip ANSI colour/cursor codes before matching.
 // eslint-disable-next-line no-control-regex
@@ -81,7 +86,7 @@ export class T3Server implements vscode.Disposable {
 
   /** Asks the running server for a new one-time login link. */
   createPairingUrl(): Promise<string> {
-    const command = vscode.workspace.getConfiguration('t3').get<string>('pairCommand', 'npx -y t3@latest pair').trim();
+    const command = t3Command(vscode.workspace.getConfiguration('t3'), 'pairCommand', 'pair');
     this.output.appendLine(`[t3-vscode] Pairing: ${command}`);
     return new Promise((resolve, reject) => {
       exec(command, { cwd: workspaceFolder(), env: childEnv(), windowsHide: true, timeout: 60_000 }, (err, stdout, stderr) => {
@@ -104,7 +109,7 @@ export class T3Server implements vscode.Disposable {
     if (!folder || !cfg.get<boolean>('addWorkspaceProject', true)) {
       return Promise.resolve();
     }
-    const command = `${cfg.get<string>('projectCommand', 'npx -y t3@latest project add').trim()} ${quote(folder)}`;
+    const command = `${t3Command(cfg, 'projectCommand', 'project add')} ${quote(folder)}`;
     this.output.appendLine(`[t3-vscode] Adding project: ${command}`);
     return new Promise((resolve) => {
       exec(command, { cwd: folder, env: childEnv(), windowsHide: true, timeout: 60_000 }, (err, stdout, stderr) => {
@@ -166,7 +171,7 @@ export class T3Server implements vscode.Disposable {
   }
 
   private spawnServer(cfg: vscode.WorkspaceConfiguration): Promise<string> {
-    const base = cfg.get<string>('command', 'npx -y t3@latest serve').trim();
+    const base = t3Command(cfg, 'command', 'serve');
     const folder = workspaceFolder();
     const command =
       cfg.get<boolean>('passWorkspaceFolder', false) && folder ? `${base} ${quote(folder)}` : base;
@@ -274,6 +279,13 @@ export class T3Server implements vscode.Disposable {
           );
           return;
         }
+        if (NOT_FOUND_RE.test(tail)) {
+          fail(
+            `VS Code couldn't find the program in "${command}". Install the T3 Code desktop app or Node.js, ` +
+              'make sure it is on the PATH VS Code sees, or put a full path in the t3.command setting.'
+          );
+          return;
+        }
         fail(`T3 exited before it was ready (code ${code}). See "T3: Show Server Output".`);
       });
     });
@@ -285,6 +297,20 @@ export class T3Server implements vscode.Disposable {
     this._error = error;
     this._onDidChange.fire();
   }
+}
+
+/**
+ * The command from a setting. Left at its default, the `t3` that the desktop app or installer
+ * put in ~/.t3/bin is preferred: it needs no Node.js on PATH and matches the installed app.
+ */
+function t3Command(cfg: vscode.WorkspaceConfiguration, setting: string, subcommand: string): string {
+  const fallback = `npx -y t3@latest ${subcommand}`;
+  const configured = cfg.get<string>(setting, fallback).trim();
+  if (configured !== fallback) {
+    return configured;
+  }
+  const installed = join(homedir(), '.t3', 'bin', process.platform === 'win32' ? 't3.cmd' : 't3');
+  return existsSync(installed) ? `${quote(installed)} ${subcommand}` : configured;
 }
 
 function workspaceFolder(): string | undefined {
