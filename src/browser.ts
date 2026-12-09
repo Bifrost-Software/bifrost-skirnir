@@ -31,7 +31,7 @@ export async function openT3(
     }
   }
 
-  const url = await toClientUrl(link ?? address);
+  const url = await toClientUrl(link ? freshLoad(link) : address);
   if (target === 'integrated') {
     await vscode.commands.executeCommand(INTEGRATED_BROWSER, {
       url,
@@ -45,6 +45,16 @@ export async function openT3(
   if (link) {
     await context.globalState.update(pairedKey, true);
   }
+}
+
+/**
+ * A tab already on T3's pairing page treats a new "#token=…" as a jump within the page
+ * and never reads it. A changing query forces a real page load.
+ */
+function freshLoad(link: string): string {
+  const url = new URL(link);
+  url.searchParams.set('r', Date.now().toString(36));
+  return url.toString();
 }
 
 /** Maps localhost ports through Remote SSH / WSL / Codespaces, keeping the path and token as they are. */
