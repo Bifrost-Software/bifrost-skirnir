@@ -14,7 +14,7 @@ type Target = 'integrated' | 'external';
 export async function openT3(
   context: vscode.ExtensionContext,
   server: T3Server,
-  options: { external?: boolean; forcePair?: boolean } = {}
+  options: { external?: boolean; forcePair?: boolean; /** A page in T3 to go to. */ path?: string } = {}
 ): Promise<void> {
   const address = await server.start();
   const hasIntegrated = (await vscode.commands.getCommands(true)).includes(INTEGRATED_BROWSER);
@@ -24,14 +24,16 @@ export async function openT3(
   const pairedKey = `paired:${target}:${address}`;
   let link = server.takePairingUrl();
   if (!link && (options.forcePair || !context.globalState.get<boolean>(pairedKey))) {
-    // With t3.serverUrl the server may be on another machine, where pairCommand can't reach it.
-    const configured = vscode.workspace.getConfiguration('t3').get<string>('serverUrl', '').trim();
+    // With skirnir.serverUrl the server may be on another machine, where pairCommand can't reach it.
+    const configured = vscode.workspace.getConfiguration('skirnir').get<string>('serverUrl', '').trim();
     if (options.forcePair || !configured) {
       link = await server.createPairingUrl();
     }
   }
 
-  const url = await toClientUrl(link ? freshLoad(link) : address);
+  // A login link always lands on T3's start page, so a page is only requested once logged in.
+  const page = options.path ? new URL(options.path, address).toString() : address;
+  const url = await toClientUrl(link ? freshLoad(link) : page);
   if (target === 'integrated') {
     await vscode.commands.executeCommand(INTEGRATED_BROWSER, {
       url,
@@ -44,6 +46,11 @@ export async function openT3(
   }
   if (link) {
     await context.globalState.update(pairedKey, true);
+    if (options.path) {
+      // Let the login finish, then go to the page.
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      await openT3(context, server, { external: options.external, path: options.path });
+    }
   }
 }
 

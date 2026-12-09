@@ -1,0 +1,535 @@
+// The activity bar view: this folder's T3 threads, built on T3's MCP interface.
+// Approving what an agent wants to do isn't possible over MCP, so that stays in T3's own page.
+import * as vscode from 'vscode';
+import { McpClient, signIn, SignInRequired, Token } from './mcp';
+import { openT3 } from './browser';
+import { T3Server } from './server';
+
+const REFRESH_MS = 5000;
+const SCHEME = 't3thread';
+
+type Status =
+  | 'idle'
+  | 'preparing'
+  | 'queued'
+  | 'starting'
+  | 'running'
+  | 'waiting'
+  | 'completed'
+  | 'interrupted'
+  | 'failed'
+  | 'cancelled'
+  | 'rolled_back';
+
+const ACTIVE: Status[] = ['preparing', 'queued', 'starting', 'running', 'waiting'];
+
+export interface Thread {
+  threadId: string;
+  title: string;
+  status: Status;
+  model: string;
+  link: string;
+  updatedAt: string;
+  /** What the agent is waiting for, if anything. */
+  needs?: 'answer' | 'approval';
+}
+
+interface Project {
+  id: string;
+  workspaceRoot: string;
+  defaultModelSelection: ModelSelection | null;
+}
+
+interface ModelSelection {
+  instanceId: string;
+  model: string;
+}
+
+interface Question {
+  id: string;
+  header: string;
+  question: string;
+  options: { label: string; description: string; value?: string }[];
+  multiSelect?: boolean;
+  allowCustomAnswer?: boolean;
+}
+
+interface ThreadDetail {
+  thread: Thread & { pendingRequestCount: number };
+  items: { position: number; type: string; text?: string; textTruncated?: boolean }[];
+  earlierPosition?: number | null;
+}
+
+export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.TextDocumentContentProvider, vscode.Disposable {
+  private readonly view: vscode.TreeView<Thread>;
+  private readonly treeChanged = new vscode.EventEmitter<void>();
+  readonly onDidChangeTreeData = this.treeChanged.event;
+  private readonly documentChanged = new vscode.EventEmitter<vscode.Uri>();
+  readonly onDidChange = this.documentChanged.event;
+  private readonly disposables: vscode.Disposable[] = [];
+
+  private threads: Thread[] = [];
+  private client?: McpClient;
+  private project?: Project;
+  private timer?: NodeJS.Timeout;
+  private refreshing?: Promise<void>;
+
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly server: T3Server,
+    private readonly output: vscode.OutputChannel
+  ) {
+    this.view = vscode.window.createTreeView('skirnir.threads', { treeDataProvider: this });
+    this.disposables.push(
+      this.view,
+      vscode.workspace.registerTextDocumentContentProvider(SCHEME, this),
+      this.view.onDidChangeVisibility((e) => (e.visible ? void this.refresh() : this.stopPolling())),
+      server.onDidChange(() => void this.refresh()),
+      vscode.workspace.onDidChangeWorkspaceFolders(() => void this.refresh())
+    );
+    void this.refresh();
+  }
+
+  dispose(): void {
+    this.stopPolling();
+    this.disposables.forEach((d) => d.dispose());
+  }
+
+  getChildren(parent?: Thread): Thread[] {
+    return parent ? [] : this.threads;
+  }
+
+  getTreeItem(thread: Thread): vscode.TreeItem {
+    const item = new vscode.TreeItem(thread.title);
+    item.id = thread.threadId;
+    const state = thread.needs ? `needs your ${thread.needs}` : thread.status.replace('_', ' ');
+    item.description = `${state} · ${age(thread.updatedAt)}`;
+    item.tooltip = `${thread.title}\n${state}\n${thread.model}`;
+    item.iconPath = icon(thread);
+    item.contextValue = ['thread', ACTIVE.includes(thread.status) ? 'active' : '', thread.needs ?? ''].join(' ');
+    item.command = { command: 'skirnir.showThread', title: 'Show Messages', arguments: [thread] };
+    return item;
+  }
+
+  /** Reloads the list and updates what the view says when there is nothing to show. */
+  refresh(): Promise<void> {
+    this.refreshing ??= this.load().finally(() => {
+      this.refreshing = undefined;
+      this.schedule();
+    });
+    return this.refreshing;
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const client = await this.connect();
+      if (!client) {
+        return;
+      }
+      this.project = await this.findProject(client);
+      if (!this.project) {
+        this.show('noProject');
+        return;
+      }
+      const { threads } = await client.call<{ threads: Thread[] }>('t3_thread_list', {
+        projectId: this.project.id,
+        limit: 30,
+      });
+      // The list says "running" for a thread that is waiting for the person, so look closer.
+      await Promise.all(
+        threads
+          .filter((t) => ACTIVE.includes(t.status))
+          .map(async (t) => {
+            t.needs = await this.needs(client, t.threadId);
+          })
+      );
+      this.threads = threads;
+      this.show(threads.length ? 'ready' : 'empty');
+      const waiting = threads.filter((t) => t.needs).length;
+      this.view.badge = waiting ? { value: waiting, tooltip: `${waiting} T3 thread(s) waiting for you` } : undefined;
+      for (const document of vscode.workspace.textDocuments) {
+        if (document.uri.scheme === SCHEME) {
+          this.documentChanged.fire(document.uri);
+        }
+      }
+    } catch (err) {
+      if (err instanceof SignInRequired) {
+        await this.forgetToken();
+        this.show('signedOut');
+        return;
+      }
+      this.output.appendLine(`[skirnir] Couldn't load threads: ${(err as Error).message}`);
+      this.show('unreachable');
+    }
+  }
+
+  private show(state: 'stopped' | 'signedOut' | 'noProject' | 'empty' | 'ready' | 'unreachable'): void {
+    if (state !== 'ready') {
+      this.threads = [];
+      this.view.badge = undefined;
+    }
+    void vscode.commands.executeCommand('setContext', 'skirnir.view', state);
+    this.treeChanged.fire();
+  }
+
+  private schedule(): void {
+    this.stopPolling();
+    if (this.view.visible) {
+      this.timer = setTimeout(() => void this.refresh(), REFRESH_MS);
+    }
+  }
+
+  private stopPolling(): void {
+    clearTimeout(this.timer);
+  }
+
+  /** A signed-in client for the running server, or nothing if there is no server or no token. */
+  private async connect(): Promise<McpClient | undefined> {
+    const base = this.server.url && new URL(this.server.url).origin;
+    if (!base) {
+      this.show('stopped');
+      return undefined;
+    }
+    const stored = await this.context.secrets.get(secretKey(base));
+    const token = stored ? (JSON.parse(stored) as Token) : undefined;
+    if (!token || token.expiresAt < Date.now()) {
+      this.client = undefined;
+      this.show('signedOut');
+      return undefined;
+    }
+    if (this.client?.base !== base) {
+      this.client = new McpClient(base, token.accessToken);
+    }
+    return this.client;
+  }
+
+  async signIn(): Promise<void> {
+    const base = new URL(await this.server.start()).origin;
+    const token = await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: 'Approve access in the T3 tab that opens…',
+        cancellable: true,
+      },
+      async (_progress, cancel) => {
+        // A browser that is already logged in to T3 can approve with one click.
+        await openT3(this.context, this.server);
+        await new Promise((resolve) => setTimeout(resolve, 2500));
+        const abort = new AbortController();
+        cancel.onCancellationRequested(() => abort.abort());
+        return signIn(
+          base,
+          (url) => this.openPage(url),
+          async (url) => (await vscode.env.asExternalUri(vscode.Uri.parse(url))).toString(true),
+          abort.signal
+        );
+      }
+    );
+    await this.context.secrets.store(secretKey(base), JSON.stringify(token));
+    this.client = undefined;
+    await this.refresh();
+  }
+
+  async signOut(): Promise<void> {
+    await this.forgetToken();
+    await this.refresh();
+    void vscode.window.showInformationMessage(
+      "Signed out. To revoke the access itself, use T3's Settings → Sharing & access."
+    );
+  }
+
+  private async forgetToken(): Promise<void> {
+    this.client = undefined;
+    if (this.server.url) {
+      await this.context.secrets.delete(secretKey(new URL(this.server.url).origin));
+    }
+  }
+
+  async newThread(context?: string): Promise<void> {
+    const client = await this.requireClient();
+    const project = this.project ?? (await this.findProject(client));
+    if (!project) {
+      throw new Error("This folder isn't a T3 project yet. Open a folder and restart the T3 server to add it.");
+    }
+    const message = await vscode.window.showInputBox({
+      title: 'New T3 thread',
+      prompt: context ? 'What should the agent do with it?' : 'What should the agent do?',
+      ignoreFocusOut: true,
+    });
+    if (!message?.trim()) {
+      return;
+    }
+    const modelSelection = project.defaultModelSelection ?? (await this.pickModel(client));
+    if (!modelSelection) {
+      return;
+    }
+    await client.call('t3_thread_launch', {
+      projectId: project.id,
+      title: message.trim().split('\n')[0].slice(0, 80),
+      message: context ? `${message}\n\n${context}` : message,
+      modelSelection,
+    });
+    await this.refresh();
+  }
+
+  /** Starts a thread about the selected code, or about a file picked in the explorer. */
+  async sendToThread(uri?: vscode.Uri): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    const selection = editor && !editor.selection.isEmpty && (!uri || uri.toString() === editor.document.uri.toString());
+    const target = uri ?? editor?.document.uri;
+    if (!target) {
+      throw new Error('Open a file or select some code first.');
+    }
+    const path = vscode.workspace.asRelativePath(target, false);
+    if (!selection) {
+      return this.newThread(`File: ${path}`);
+    }
+    const { start, end } = editor.selection;
+    const text = editor.document.getText(editor.selection);
+    // A fence longer than any in the selection, so the code can't close it early.
+    const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
+    return this.newThread(`From ${path}, lines ${start.line + 1}-${end.line + 1}:\n${fence}\n${text}\n${fence}`);
+  }
+
+  async reply(thread?: Thread): Promise<void> {
+    const client = await this.requireClient();
+    thread ??= await this.pickThread();
+    if (!thread) {
+      return;
+    }
+    const message = await vscode.window.showInputBox({ title: `Reply to "${thread.title}"`, ignoreFocusOut: true });
+    if (!message?.trim()) {
+      return;
+    }
+    await client.call('t3_thread_send', { threadId: thread.threadId, message, mode: 'auto' });
+    await this.refresh();
+  }
+
+  async interrupt(thread?: Thread): Promise<void> {
+    const client = await this.requireClient();
+    thread ??= await this.pickThread();
+    if (!thread) {
+      return;
+    }
+    await client.call('t3_thread_interrupt', { threadId: thread.threadId });
+    await this.refresh();
+  }
+
+  async answer(thread?: Thread): Promise<void> {
+    const client = await this.requireClient();
+    thread ??= await this.pickThread();
+    if (!thread) {
+      return;
+    }
+    const { requestIds } = await client.call<{ requestIds: string[] }>('t3_pending_request', {
+      action: 'list',
+      threadId: thread.threadId,
+    });
+    if (!requestIds.length) {
+      return this.openInT3(thread);
+    }
+    const requestId = requestIds[0];
+    const { questions } = await client.call<{ questions: Question[] }>('t3_pending_request', {
+      action: 'read',
+      threadId: thread.threadId,
+      requestId,
+    });
+    const answers: Record<string, string | string[]> = {};
+    for (const question of questions) {
+      const answer = await ask(question);
+      if (answer === undefined) {
+        return;
+      }
+      answers[question.id] = answer;
+    }
+    await client.call('t3_pending_request', { action: 'respond', threadId: thread.threadId, requestId, answers });
+    await this.refresh();
+  }
+
+  async showThread(thread?: Thread): Promise<void> {
+    thread ??= await this.pickThread();
+    if (!thread) {
+      return;
+    }
+    const name = thread.title.replace(/[\\/:*?"<>|#%]+/g, ' ').trim() || 'thread';
+    const uri = vscode.Uri.from({ scheme: SCHEME, path: `/${name}.md`, query: thread.threadId });
+    this.documentChanged.fire(uri);
+    const document = await vscode.workspace.openTextDocument(uri);
+    // Shown as text, not a rendered preview: agent output shouldn't load images or links by itself.
+    await vscode.window.showTextDocument(document, { preview: true });
+  }
+
+  async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
+    try {
+      const client = await this.requireClient();
+      const { thread, items, earlierPosition } = await client.call<ThreadDetail>('t3_thread_read', {
+        threadId: uri.query,
+        limit: 50,
+        maxCharsPerItem: 20000,
+      });
+      const messages = [...items]
+        .sort((a, b) => a.position - b.position)
+        .filter((item) => item.text)
+        .map((item) => {
+          const who = item.type === 'user_message' ? 'You' : item.type === 'assistant_message' ? 'Agent' : item.type;
+          return `## ${who}\n\n${item.text}${item.textTruncated ? '\n\n*(cut off; open in T3 for the rest)*' : ''}`;
+        });
+      // T3 keeps counting an unanswered request after its run was stopped.
+      const waiting = thread.pendingRequestCount && ACTIVE.includes(thread.status) ? ' · **waiting for you**' : '';
+      const earlier = earlierPosition != null ? '*(older messages: open in T3)*\n\n' : '';
+      return `# ${thread.title}\n\n${thread.status} · ${thread.model}${waiting}\n\n${earlier}${messages.join('\n\n')}\n`;
+    } catch (err) {
+      return `Couldn't read this thread: ${(err as Error).message}\n`;
+    }
+  }
+
+  /** Opens the thread in T3's own page, for approvals and the full chat. */
+  async openInT3(thread?: Thread): Promise<void> {
+    thread ??= await this.pickThread();
+    if (thread) {
+      await openT3(this.context, this.server, { path: new URL(thread.link).pathname });
+    }
+  }
+
+  private async openPage(url: string): Promise<void> {
+    const parsed = new URL(url);
+    await openT3(this.context, this.server, { path: parsed.pathname + parsed.search });
+  }
+
+  private async requireClient(): Promise<McpClient> {
+    await this.server.start();
+    const client = await this.connect();
+    if (!client) {
+      throw new SignInRequired();
+    }
+    return client;
+  }
+
+  private async findProject(client: McpClient): Promise<Project | undefined> {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (!folder) {
+      return undefined;
+    }
+    let cursor: unknown;
+    do {
+      const page = await client.call<{ projects: Project[]; nextCursor: unknown }>(
+        't3_project_list',
+        cursor == null ? {} : { cursor }
+      );
+      const match = page.projects.find((p) => samePath(p.workspaceRoot, folder));
+      if (match) {
+        return match;
+      }
+      cursor = page.nextCursor;
+    } while (cursor != null);
+    return undefined;
+  }
+
+  private async pickModel(client: McpClient): Promise<ModelSelection | undefined> {
+    const { providers } = await client.call<{
+      providers: { providerInstanceId: string; displayName: string; models: { id: string; label?: string }[] }[];
+    }>('orchestrator_capabilities');
+    const choices = providers.flatMap((provider) =>
+      provider.models.map((model) => ({
+        label: model.label ?? model.id,
+        description: provider.displayName,
+        selection: { instanceId: provider.providerInstanceId, model: model.id },
+      }))
+    );
+    if (!choices.length) {
+      throw new Error('T3 has no agent ready to use. Sign in to one in T3 first.');
+    }
+    // Offer last time's choice first.
+    const last = this.context.workspaceState.get<ModelSelection>('lastModel');
+    const isLast = (s: ModelSelection) => s.instanceId === last?.instanceId && s.model === last?.model;
+    choices.sort((a, b) => Number(isLast(b.selection)) - Number(isLast(a.selection)));
+    const picked = await vscode.window.showQuickPick(choices, { title: 'Model for this thread', matchOnDescription: true });
+    if (picked) {
+      await this.context.workspaceState.update('lastModel', picked.selection);
+    }
+    return picked?.selection;
+  }
+
+  private async pickThread(): Promise<Thread | undefined> {
+    await this.refresh();
+    if (!this.threads.length) {
+      throw new Error('There are no T3 threads for this folder (or you are not signed in).');
+    }
+    const picked = await vscode.window.showQuickPick(
+      this.threads.map((thread) => ({ label: thread.title, description: thread.needs ?? thread.status, thread }))
+    );
+    return picked?.thread;
+  }
+
+  private async needs(client: McpClient, threadId: string): Promise<Thread['needs']> {
+    const { thread } = await client.call<ThreadDetail>('t3_thread_read', { threadId, limit: 1, maxCharsPerItem: 1 });
+    if (!thread.pendingRequestCount) {
+      return undefined;
+    }
+    // Questions are listed here; permission requests are not.
+    const { requestIds } = await client.call<{ requestIds: string[] }>('t3_pending_request', { action: 'list', threadId });
+    return requestIds.length ? 'answer' : 'approval';
+  }
+}
+
+async function ask(question: Question): Promise<string | string[] | undefined> {
+  const title = question.header;
+  const options = question.options.map((o) => ({ label: o.label, detail: o.description, value: o.value ?? o.label }));
+  const type = () => vscode.window.showInputBox({ title, prompt: question.question, ignoreFocusOut: true });
+  if (!options.length) {
+    return type();
+  }
+  const other = { label: 'Type another answer…', detail: '', value: undefined as string | undefined };
+  const items = question.allowCustomAnswer ? [...options, other] : options;
+  const settings = { title, placeHolder: question.question, ignoreFocusOut: true };
+  if (question.multiSelect) {
+    const picked = await vscode.window.showQuickPick(options, { ...settings, canPickMany: true });
+    return picked?.map((p) => p.value);
+  }
+  const picked = await vscode.window.showQuickPick(items, settings);
+  return picked && (picked.value ?? type());
+}
+
+function secretKey(base: string): string {
+  return `mcpToken:${base}`;
+}
+
+function samePath(a: string, b: string): boolean {
+  const normal = (p: string) => {
+    const trimmed = p.replace(/\\/g, '/').replace(/\/+$/, '');
+    return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed;
+  };
+  return normal(a) === normal(b);
+}
+
+function age(iso: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (minutes < 1) {
+    return 'now';
+  }
+  if (minutes < 60) {
+    return `${minutes}m`;
+  }
+  const hours = Math.round(minutes / 60);
+  return hours < 24 ? `${hours}h` : `${Math.round(hours / 24)}d`;
+}
+
+function icon(thread: Thread): vscode.ThemeIcon {
+  if (thread.needs) {
+    return new vscode.ThemeIcon('bell-dot', new vscode.ThemeColor('list.warningForeground'));
+  }
+  switch (thread.status) {
+    case 'completed':
+      return new vscode.ThemeIcon('pass');
+    case 'failed':
+      return new vscode.ThemeIcon('error', new vscode.ThemeColor('list.errorForeground'));
+    case 'interrupted':
+    case 'cancelled':
+    case 'rolled_back':
+      return new vscode.ThemeIcon('circle-slash');
+    case 'idle':
+      return new vscode.ThemeIcon('circle-outline');
+    default:
+      return new vscode.ThemeIcon('loading~spin');
+  }
+}

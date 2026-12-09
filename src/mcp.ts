@@ -1,0 +1,203 @@
+// A small client for T3's MCP interface (docs/user/outside-agents.md in the T3 repository).
+// No VS Code imports, so it can be run and tested with plain Node.
+import { createHash, randomBytes } from 'crypto';
+import { createServer } from 'http';
+import { AddressInfo } from 'net';
+
+const PROTOCOL = '2025-06-18';
+const SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;
+
+export interface Token {
+  accessToken: string;
+  expiresAt: number;
+}
+
+/** The server doesn't accept our token (any more). */
+export class SignInRequired extends Error {
+  constructor() {
+    super('Sign in to T3 to see your threads.');
+  }
+}
+
+/**
+ * OAuth sign-in with PKCE: register as a client, let the person approve in a browser,
+ * and receive the code on a temporary listener on this machine.
+ */
+export async function signIn(
+  base: string,
+  open: (url: string) => PromiseLike<unknown>,
+  /** Maps the listener's address to the one the browser can reach (Remote SSH, WSL). */
+  mapRedirect: (url: string) => PromiseLike<string> = async (url) => url,
+  signal?: AbortSignal
+): Promise<Token> {
+  const state = randomBytes(16).toString('base64url');
+  const verifier = randomBytes(32).toString('base64url');
+
+  let settle: (result: { code: string } | { error: string }) => void;
+  const answered = new Promise<{ code: string } | { error: string }>((resolve) => (settle = resolve));
+  const listener = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    // Only the answer to our own request counts.
+    if (url.pathname !== '/callback' || url.searchParams.get('state') !== state) {
+      response.writeHead(404).end();
+      return;
+    }
+    const code = url.searchParams.get('code');
+    response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+    response.end(code ? 'Signed in. You can close this tab and go back to VS Code.' : 'Sign-in was not approved.');
+    settle(code ? { code } : { error: url.searchParams.get('error') ?? 'no code returned' });
+  });
+  await new Promise<void>((resolve, reject) => {
+    listener.once('error', reject);
+    listener.listen(0, '127.0.0.1', resolve);
+  });
+
+  const timer = setTimeout(() => settle({ error: 'timed out waiting for approval' }), SIGN_IN_TIMEOUT_MS);
+  signal?.addEventListener('abort', () => settle({ error: 'cancelled' }));
+  try {
+    const redirect = await mapRedirect(`http://127.0.0.1:${(listener.address() as AddressInfo).port}/callback`);
+    const registration = await fetch(new URL('/oauth/mcp/register', base), {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Skírnir for VS Code',
+        redirect_uris: [redirect],
+        token_endpoint_auth_method: 'none',
+      }),
+    });
+    if (!registration.ok) {
+      throw new Error(`T3 refused to register the extension (HTTP ${registration.status}).`);
+    }
+    const { client_id: clientId } = (await registration.json()) as { client_id: string };
+
+    const authorize = new URL('/oauth/mcp/authorize', base);
+    authorize.search = new URLSearchParams({
+      response_type: 'code',
+      client_id: clientId,
+      redirect_uri: redirect,
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256',
+      state,
+    }).toString();
+    await open(authorize.toString());
+
+    const answer = await answered;
+    if ('error' in answer) {
+      throw new Error(`Sign-in didn't complete: ${answer.error}.`);
+    }
+    const exchange = await fetch(new URL('/oauth/mcp/token', base), {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        code: answer.code,
+        redirect_uri: redirect,
+        client_id: clientId,
+        code_verifier: verifier,
+      }),
+    });
+    const token = (await exchange.json()) as { access_token?: string; expires_in?: number };
+    if (!exchange.ok || !token.access_token) {
+      throw new Error(`T3 didn't issue a token (HTTP ${exchange.status}).`);
+    }
+    return { accessToken: token.access_token, expiresAt: Date.now() + (token.expires_in ?? 3600) * 1000 };
+  } finally {
+    clearTimeout(timer);
+    listener.close();
+    listener.closeAllConnections();
+  }
+}
+
+export class McpClient {
+  private session?: Promise<string | undefined>;
+  private nextId = 0;
+
+  constructor(
+    readonly base: string,
+    private readonly token: string
+  ) {}
+
+  /** Calls one T3 tool and returns its structured result. */
+  async call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    let response = await this.request('tools/call', { name, arguments: args }, await this.open());
+    // The server forgets sessions when it restarts.
+    if (response.status === 404) {
+      this.session = undefined;
+      response = await this.request('tools/call', { name, arguments: args }, await this.open());
+    }
+    const result = (await readRpc(response)) as {
+      isError?: boolean;
+      structuredContent?: T;
+      content?: { type: string; text?: string }[];
+    };
+    if (result.isError) {
+      throw new Error(errorText(result.content?.[0]?.text) ?? `T3 couldn't run ${name}.`);
+    }
+    return result.structuredContent as T;
+  }
+
+  private open(): Promise<string | undefined> {
+    this.session ??= (async () => {
+      const response = await this.request('initialize', {
+        protocolVersion: PROTOCOL,
+        capabilities: {},
+        clientInfo: { name: 'skirnir', version: '1' },
+      });
+      await readRpc(response);
+      const session = response.headers.get('mcp-session-id') ?? undefined;
+      await this.request('notifications/initialized', {}, session, true);
+      return session;
+    })().catch((err) => {
+      this.session = undefined;
+      throw err;
+    });
+    return this.session;
+  }
+
+  private async request(method: string, params: unknown, session?: string, notification = false): Promise<Response> {
+    const response = await fetch(new URL('/mcp', this.base), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${this.token}`,
+        ...(session ? { 'mcp-session-id': session, 'mcp-protocol-version': PROTOCOL } : {}),
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', ...(notification ? {} : { id: ++this.nextId }), method, params }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (response.status === 401) {
+      throw new SignInRequired();
+    }
+    return response;
+  }
+}
+
+/** Reads a JSON-RPC reply, whether it came as plain JSON or as an event stream. */
+async function readRpc(response: Response): Promise<unknown> {
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(`T3 answered HTTP ${response.status}.`);
+  }
+  const bodies = text.trimStart().startsWith('{')
+    ? [text]
+    : text.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5));
+  for (const body of bodies) {
+    const message = JSON.parse(body) as { result?: unknown; error?: { message: string } };
+    if (message.error) {
+      throw new Error(message.error.message);
+    }
+    if (message.result !== undefined) {
+      return message.result;
+    }
+  }
+  throw new Error('T3 sent an empty reply.');
+}
+
+function errorText(text: string | undefined): string | undefined {
+  try {
+    return (JSON.parse(text ?? '') as { message?: string }).message ?? text;
+  } catch {
+    return text;
+  }
+}

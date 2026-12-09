@@ -1,8 +1,8 @@
 {
-  "name": "t3-code-vscode",
-  "displayName": "T3 Code for VS Code",
-  "description": "Runs the T3 Code control plane for your workspace and opens its UI in VS Code's browser.",
-  "version": "0.2.2",
+  "name": "skirnir",
+  "displayName": "Skírnir",
+  "description": "Unofficial companion for T3 Code: your threads in the activity bar, and T3's own page in VS Code's browser.",
+  "version": "0.3.0",
   "publisher": "milovanloon",
   "license": "MIT",
   "engines": {
@@ -19,92 +19,251 @@
   "contributes": {
     "commands": [
       {
-        "command": "t3.openPanel",
+        "command": "skirnir.openPanel",
         "title": "Open",
-        "category": "T3",
+        "category": "Skírnir",
         "icon": "$(hubot)"
       },
       {
-        "command": "t3.pairBrowser",
+        "command": "skirnir.pairBrowser",
         "title": "Pair Browser Again",
-        "category": "T3"
+        "category": "Skírnir"
       },
       {
-        "command": "t3.startServer",
+        "command": "skirnir.startServer",
         "title": "Start Server",
-        "category": "T3"
+        "category": "Skírnir"
       },
       {
-        "command": "t3.stopServer",
+        "command": "skirnir.stopServer",
         "title": "Stop Server",
-        "category": "T3"
+        "category": "Skírnir"
       },
       {
-        "command": "t3.restartServer",
+        "command": "skirnir.restartServer",
         "title": "Restart Server",
-        "category": "T3"
+        "category": "Skírnir"
       },
       {
-        "command": "t3.openInBrowser",
+        "command": "skirnir.openInBrowser",
         "title": "Open in External Browser",
-        "category": "T3"
+        "category": "Skírnir"
       },
       {
-        "command": "t3.showOutput",
+        "command": "skirnir.showOutput",
         "title": "Show Server Output",
-        "category": "T3"
+        "category": "Skírnir"
+      },
+      {
+        "command": "skirnir.signIn",
+        "title": "Sign In to Threads View",
+        "category": "Skírnir"
+      },
+      {
+        "command": "skirnir.signOut",
+        "title": "Sign Out of Threads View",
+        "category": "Skírnir"
+      },
+      {
+        "command": "skirnir.refreshThreads",
+        "title": "Refresh Threads",
+        "category": "Skírnir",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "skirnir.newThread",
+        "title": "New Thread",
+        "category": "Skírnir",
+        "icon": "$(add)"
+      },
+      {
+        "command": "skirnir.sendToThread",
+        "title": "Send to New Thread",
+        "category": "Skírnir"
+      },
+      {
+        "command": "skirnir.showThread",
+        "title": "Show Messages",
+        "category": "Skírnir"
+      },
+      {
+        "command": "skirnir.replyThread",
+        "title": "Reply",
+        "category": "Skírnir",
+        "icon": "$(reply)"
+      },
+      {
+        "command": "skirnir.answerThread",
+        "title": "Answer or Approve",
+        "category": "Skírnir",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "skirnir.stopThread",
+        "title": "Stop Run",
+        "category": "Skírnir",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "skirnir.openThread",
+        "title": "Open Thread in T3",
+        "category": "Skírnir",
+        "icon": "$(link-external)"
       }
     ],
     "configuration": {
-      "title": "T3 Code",
+      "title": "Skírnir",
       "properties": {
-        "t3.command": {
+        "skirnir.command": {
           "type": "string",
           "default": "npx -y t3@latest serve",
           "markdownDescription": "Command that starts the T3 server without opening a browser. Left at the default, an installed `~/.t3/bin/t3` is used instead of npx when present. Use `t3 serve` if you installed the `t3` CLI globally (faster startup than npx). Run from the first workspace folder."
         },
-        "t3.pairCommand": {
+        "skirnir.pairCommand": {
           "type": "string",
           "default": "npx -y t3@latest pair",
-          "markdownDescription": "Command that prints a one-time login link for the running server. Left at the default, an installed `~/.t3/bin/t3` is used instead of npx when present. Keep it in step with `#t3.command#` (for example `t3 pair`)."
+          "markdownDescription": "Command that prints a one-time login link for the running server. Left at the default, an installed `~/.t3/bin/t3` is used instead of npx when present. Keep it in step with `#skirnir.command#` (for example `t3 pair`)."
         },
-        "t3.addWorkspaceProject": {
+        "skirnir.addWorkspaceProject": {
           "type": "boolean",
           "default": true,
-          "description": "Add the open folder as a T3 project when the server starts. Not used with t3.serverUrl."
+          "description": "Add the open folder as a T3 project when the server starts. Not used with skirnir.serverUrl."
         },
-        "t3.projectCommand": {
+        "skirnir.projectCommand": {
           "type": "string",
           "default": "npx -y t3@latest project add",
-          "markdownDescription": "Command that adds a T3 project; the folder path is appended. Left at the default, an installed `~/.t3/bin/t3` is used instead of npx when present. Keep it in step with `#t3.command#` (for example `t3 project add`)."
+          "markdownDescription": "Command that adds a T3 project; the folder path is appended. Left at the default, an installed `~/.t3/bin/t3` is used instead of npx when present. Keep it in step with `#skirnir.command#` (for example `t3 project add`)."
         },
-        "t3.passWorkspaceFolder": {
+        "skirnir.passWorkspaceFolder": {
           "type": "boolean",
           "default": false,
-          "markdownDescription": "Append the workspace folder path to `#t3.command#` (like `t3 serve \"E:\\my-project\"`). T3 uses it as the working folder for agent sessions."
+          "markdownDescription": "Append the workspace folder path to `#skirnir.command#` (like `t3 serve \"E:\\my-project\"`). T3 uses it as the working folder for agent sessions."
         },
-        "t3.serverUrl": {
+        "skirnir.serverUrl": {
           "type": "string",
           "default": "",
           "markdownDescription": "Connect to an already-running T3 server (for example one started with `t3 up`) instead of starting one. Example: `http://localhost:3773`, or a pairing link from `t3 pair`. When set, the extension never starts or stops a server."
         },
-        "t3.autoStart": {
+        "skirnir.autoStart": {
           "type": "boolean",
           "default": false,
           "description": "Start the T3 server when VS Code opens a workspace."
         },
-        "t3.keepServerRunning": {
+        "skirnir.keepServerRunning": {
           "type": "boolean",
           "default": false,
           "description": "Leave the T3 server running when VS Code closes (useful if you also control agents from your phone)."
         },
-        "t3.startupTimeoutSeconds": {
+        "skirnir.startupTimeoutSeconds": {
           "type": "number",
           "default": 120,
           "minimum": 10,
           "description": "How long to wait for T3 to start. The first npx run downloads T3, so give it time."
         }
       }
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "skirnir",
+          "title": "Skírnir",
+          "icon": "media/threads.svg"
+        }
+      ]
+    },
+    "views": {
+      "skirnir": [
+        {
+          "id": "skirnir.threads",
+          "name": "Threads"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "skirnir.threads",
+        "contents": "T3 is not running.\n[Start T3](command:skirnir.startServer)",
+        "when": "!skirnir.view || skirnir.view == stopped"
+      },
+      {
+        "view": "skirnir.threads",
+        "contents": "Sign in once to see this folder's threads.\nT3 preselects Read only. To start and reply to threads, pick Supervised or higher; it is also the most a thread started here may do.\n[Sign In](command:skirnir.signIn)",
+        "when": "skirnir.view == signedOut"
+      },
+      {
+        "view": "skirnir.threads",
+        "contents": "This folder isn't a T3 project yet.\n[Restart T3 to Add It](command:skirnir.restartServer)",
+        "when": "skirnir.view == noProject"
+      },
+      {
+        "view": "skirnir.threads",
+        "contents": "No threads for this folder yet.\n[New Thread](command:skirnir.newThread)",
+        "when": "skirnir.view == empty"
+      },
+      {
+        "view": "skirnir.threads",
+        "contents": "Couldn't read threads from T3.\n[Try Again](command:skirnir.refreshThreads)\n[Show Log](command:skirnir.showOutput)",
+        "when": "skirnir.view == unreachable"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "skirnir.newThread",
+          "when": "view == skirnir.threads",
+          "group": "navigation@1"
+        },
+        {
+          "command": "skirnir.refreshThreads",
+          "when": "view == skirnir.threads",
+          "group": "navigation@2"
+        },
+        {
+          "command": "skirnir.openPanel",
+          "when": "view == skirnir.threads",
+          "group": "navigation@3"
+        },
+        {
+          "command": "skirnir.signOut",
+          "when": "view == skirnir.threads"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "skirnir.answerThread",
+          "when": "view == skirnir.threads && viewItem =~ /\\banswer\\b|\\bapproval\\b/",
+          "group": "inline@1"
+        },
+        {
+          "command": "skirnir.replyThread",
+          "when": "view == skirnir.threads && viewItem =~ /thread/",
+          "group": "inline@2"
+        },
+        {
+          "command": "skirnir.stopThread",
+          "when": "view == skirnir.threads && viewItem =~ /\\bactive\\b/",
+          "group": "inline@3"
+        },
+        {
+          "command": "skirnir.openThread",
+          "when": "view == skirnir.threads && viewItem =~ /thread/",
+          "group": "inline@4"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "skirnir.sendToThread",
+          "when": "editorHasSelection && resourceScheme == file",
+          "group": "9_t3@1"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "skirnir.sendToThread",
+          "when": "!explorerResourceIsFolder",
+          "group": "9_t3@1"
+        }
+      ]
     }
   },
   "scripts": {

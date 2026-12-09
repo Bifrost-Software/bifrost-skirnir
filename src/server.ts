@@ -56,7 +56,7 @@ export class T3Server implements vscode.Disposable {
 
   /** Returns the address of a running server, starting one if needed. */
   async start(): Promise<string> {
-    const cfg = vscode.workspace.getConfiguration('t3');
+    const cfg = vscode.workspace.getConfiguration('skirnir');
     const configured = cfg.get<string>('serverUrl', '').trim();
     if (configured) {
       return this.useConfiguredUrl(configured);
@@ -86,8 +86,8 @@ export class T3Server implements vscode.Disposable {
 
   /** Asks the running server for a new one-time login link. */
   createPairingUrl(): Promise<string> {
-    const command = t3Command(vscode.workspace.getConfiguration('t3'), 'pairCommand', 'pair');
-    this.output.appendLine(`[t3-vscode] Pairing: ${command}`);
+    const command = t3Command(vscode.workspace.getConfiguration('skirnir'), 'pairCommand', 'pair');
+    this.output.appendLine(`[skirnir] Pairing: ${command}`);
     return new Promise((resolve, reject) => {
       exec(command, { cwd: workspaceFolder(), env: childEnv(), windowsHide: true, timeout: 60_000 }, (err, stdout, stderr) => {
         const text = `${stdout}\n${stderr}`.replace(ANSI_RE, '');
@@ -104,23 +104,23 @@ export class T3Server implements vscode.Disposable {
 
   /** Registers the open folder as a T3 project. A failure is logged and doesn't stop T3 from opening. */
   private addWorkspaceProject(): Promise<void> {
-    const cfg = vscode.workspace.getConfiguration('t3');
+    const cfg = vscode.workspace.getConfiguration('skirnir');
     const folder = workspaceFolder();
     if (!folder || !cfg.get<boolean>('addWorkspaceProject', true)) {
       return Promise.resolve();
     }
     const command = `${t3Command(cfg, 'projectCommand', 'project add')} ${quote(folder)}`;
-    this.output.appendLine(`[t3-vscode] Adding project: ${command}`);
+    this.output.appendLine(`[skirnir] Adding project: ${command}`);
     return new Promise((resolve) => {
       exec(command, { cwd: folder, env: childEnv(), windowsHide: true, timeout: 60_000 }, (err, stdout, stderr) => {
         const text = `${stdout}\n${stderr}`.replace(ANSI_RE, '').trim();
         if (!err) {
-          this.output.appendLine(`[t3-vscode] ${text}`);
+          this.output.appendLine(`[skirnir] ${text}`);
         } else if (PROJECT_EXISTS_RE.test(text)) {
-          this.output.appendLine('[t3-vscode] The folder is already a T3 project.');
+          this.output.appendLine('[skirnir] The folder is already a T3 project.');
         } else {
-          this.output.appendLine(`[t3-vscode] Couldn't add the project:\n${text || err.message}`);
-          void vscode.window.showWarningMessage('T3 started, but this folder wasn\'t added as a project. See "T3: Show Server Output".');
+          this.output.appendLine(`[skirnir] Couldn't add the project:\n${text || err.message}`);
+          void vscode.window.showWarningMessage('T3 started, but this folder wasn\'t added as a project. See "Skírnir: Show Server Output".');
         }
         resolve();
       });
@@ -135,7 +135,7 @@ export class T3Server implements vscode.Disposable {
       this.setState('stopped');
       return;
     }
-    this.output.appendLine('[t3-vscode] Stopping T3 server…');
+    this.output.appendLine('[skirnir] Stopping T3 server…');
     await killTree(proc);
     this.setState('stopped');
   }
@@ -146,7 +146,7 @@ export class T3Server implements vscode.Disposable {
   }
 
   dispose(): void {
-    const keep = vscode.workspace.getConfiguration('t3').get<boolean>('keepServerRunning', false);
+    const keep = vscode.workspace.getConfiguration('skirnir').get<boolean>('keepServerRunning', false);
     if (!keep) {
       void this.stop();
     }
@@ -161,7 +161,7 @@ export class T3Server implements vscode.Disposable {
     }
     this.pairing = undefined;
     this.setState('starting');
-    this.output.appendLine(`[t3-vscode] A T3 server is already running at ${running}; using it.`);
+    this.output.appendLine(`[skirnir] A T3 server is already running at ${running}; using it.`);
     try {
       const link = await this.createPairingUrl();
       const address = new URL(link).origin;
@@ -202,8 +202,8 @@ export class T3Server implements vscode.Disposable {
 
     this.pairing = undefined;
     this.setState('starting');
-    this.output.appendLine(`[t3-vscode] Starting: ${command}`);
-    this.output.appendLine(`[t3-vscode] Working folder: ${folder ?? '(none, using extension host cwd)'}`);
+    this.output.appendLine(`[skirnir] Starting: ${command}`);
+    this.output.appendLine(`[skirnir] Working folder: ${folder ?? '(none, using extension host cwd)'}`);
 
     return new Promise<string>((resolve, reject) => {
       const proc = spawn(command, {
@@ -235,7 +235,7 @@ export class T3Server implements vscode.Disposable {
         if (pairingUrl) {
           this.pairing = { url: pairingUrl, expiresAt: Date.now() + PAIRING_LIFETIME_MS };
         }
-        this.output.appendLine(`\n[t3-vscode] T3 is ready at ${address}.`);
+        this.output.appendLine(`\n[skirnir] T3 is ready at ${address}.`);
         this.setState(state, address);
         // Add the project before resolving, so it's there when the UI opens.
         void this.addWorkspaceProject().then(() => resolve(address));
@@ -248,7 +248,7 @@ export class T3Server implements vscode.Disposable {
         }
         fail(
           `T3 didn't finish starting within ${timeoutMs / 1000}s. ` +
-            'Check "T3: Show Server Output", or set t3.serverUrl to a server you started yourself.'
+            'Check "Skírnir: Show Server Output", or set skirnir.serverUrl to a server you started yourself.'
         );
       }, timeoutMs);
 
@@ -275,13 +275,13 @@ export class T3Server implements vscode.Disposable {
       proc.stderr?.on('data', onData);
 
       proc.on('error', (err) => {
-        this.output.appendLine(`[t3-vscode] Failed to start: ${err.message}`);
+        this.output.appendLine(`[skirnir] Failed to start: ${err.message}`);
         fail(`Couldn't run "${command}": ${err.message}`);
       });
 
       // 'close' rather than 'exit', so all output has arrived before we read it.
       proc.on('close', (code, signal) => {
-        this.output.appendLine(`[t3-vscode] T3 exited (code ${code ?? '-'}, signal ${signal ?? '-'}).`);
+        this.output.appendLine(`[skirnir] T3 exited (code ${code ?? '-'}, signal ${signal ?? '-'}).`);
         const ours = this.proc === proc;
         if (ours) {
           this.proc = undefined;
@@ -295,7 +295,7 @@ export class T3Server implements vscode.Disposable {
         if (ours && ALREADY_RUNNING_RE.test(tail)) {
           // Someone else's server holds T3's data folder: connect to it instead.
           clearTimeout(timer);
-          this.output.appendLine('[t3-vscode] A T3 server is already running; connecting to it.');
+          this.output.appendLine('[skirnir] A T3 server is already running; connecting to it.');
           this.createPairingUrl().then(
             (url) => ready('external', new URL(url).origin, url),
             (err: Error) => fail(`A T3 server is already running, but pairing with it failed: ${err.message}`)
@@ -305,11 +305,11 @@ export class T3Server implements vscode.Disposable {
         if (NOT_FOUND_RE.test(tail)) {
           fail(
             `VS Code couldn't find the program in "${command}". Install the T3 Code desktop app or Node.js, ` +
-              'make sure it is on the PATH VS Code sees, or put a full path in the t3.command setting.'
+              'make sure it is on the PATH VS Code sees, or put a full path in the skirnir.command setting.'
           );
           return;
         }
-        fail(`T3 exited before it was ready (code ${code}). See "T3: Show Server Output".`);
+        fail(`T3 exited before it was ready (code ${code}). See "Skírnir: Show Server Output".`);
       });
     });
   }
