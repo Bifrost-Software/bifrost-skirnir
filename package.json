@@ -2,7 +2,7 @@
   "name": "t3-code-vscode",
   "displayName": "T3 Code for VS Code",
   "description": "Runs the T3 Code control plane for your workspace and opens its UI in VS Code's browser.",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "publisher": "milovanloon",
   "license": "MIT",
   "engines": {

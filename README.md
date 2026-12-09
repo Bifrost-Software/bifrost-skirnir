@@ -14,7 +14,7 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension t3-code-vscode-0.2.1.vsix
+code --install-extension t3-code-vscode-0.2.2.vsix
 ```
 
 ## Commands
@@ -45,7 +45,8 @@ If you leave the three commands at their defaults and `~/.t3/bin/t3` exists (the
 
 ## How it works
 
-1. `server.ts` runs `t3.command` in the workspace folder and waits for T3's `Pairing URL:` line.
+0. If a T3 server is already running, such as the desktop app's, the extension uses it and starts nothing.
+1. Otherwise `server.ts` runs `t3.command` in the workspace folder and waits for T3's `Pairing URL:` line.
 2. `browser.ts` opens that one-time link the first time, which logs the browser in. After that it opens the plain address.
 3. If a T3 server is already running, the extension connects to it with `t3.pairCommand` and leaves it running.
 4. Once the server is ready, it adds the first workspace folder with `t3.projectCommand`.
@@ -55,4 +56,5 @@ If you leave the three commands at their defaults and `~/.t3/bin/t3` exists (the
 
 - **Why not a panel?** T3 forbids being embedded in a frame, so it can't live in a webview.
 - **Integrated browser.** The extension opens it with a command that isn't part of the VS Code extension API. If the command is missing, T3 opens in your normal browser.
+- **Desktop app says "This T3 home is unavailable"?** The extension's own server is running, and only one server can use T3's data. Run **T3: Stop Server**, open the app, then click **T3** again. Opening the app first avoids this.
 - **Pairing screen?** The login expired or was cleared. Run **T3: Pair Browser Again**. If `t3.serverUrl` points at another machine, paste a new pairing link from that machine into the setting instead.

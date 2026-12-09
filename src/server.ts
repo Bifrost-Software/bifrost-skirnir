@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { spawn, exec, execFile, ChildProcess } from 'child_process';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { homedir } from 'os';
 import { join } from 'path';
 
@@ -71,7 +71,7 @@ export class T3Server implements vscode.Disposable {
     if (this._state === 'external' && this._url && (await isReachable(this._url))) {
       return this._url;
     }
-    this.pending ??= this.spawnServer(cfg).finally(() => {
+    this.pending ??= this.connectOrSpawn(cfg).finally(() => {
       this.pending = undefined;
     });
     return this.pending;
@@ -151,6 +151,29 @@ export class T3Server implements vscode.Disposable {
       void this.stop();
     }
     this._onDidChange.dispose();
+  }
+
+  /** Uses the server that is already running (the desktop app's, for one); starts our own only if there is none. */
+  private async connectOrSpawn(cfg: vscode.WorkspaceConfiguration): Promise<string> {
+    const running = await findRunningServer();
+    if (!running) {
+      return this.spawnServer(cfg);
+    }
+    this.pairing = undefined;
+    this.setState('starting');
+    this.output.appendLine(`[t3-vscode] A T3 server is already running at ${running}; using it.`);
+    try {
+      const link = await this.createPairingUrl();
+      const address = new URL(link).origin;
+      this.pairing = { url: link, expiresAt: Date.now() + PAIRING_LIFETIME_MS };
+      this.setState('external', address);
+      await this.addWorkspaceProject();
+      return address;
+    } catch (err) {
+      const message = `A T3 server is already running, but pairing with it failed: ${(err as Error).message}`;
+      this.setState('error', undefined, message);
+      throw new Error(message);
+    }
   }
 
   private useConfiguredUrl(configured: string): string {
@@ -324,6 +347,21 @@ function quote(path: string): string {
 
 function childEnv(): NodeJS.ProcessEnv {
   return { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' };
+}
+
+/**
+ * T3 records its running server in its data folder. The file can outlive a server that was
+ * killed, so also ask the address whether a T3 server answers.
+ */
+async function findRunningServer(): Promise<string | undefined> {
+  const home = process.env.T3CODE_HOME?.trim() || join(homedir(), '.t3');
+  try {
+    const { origin } = JSON.parse(readFileSync(join(home, 'userdata', 'server-runtime.json'), 'utf8'));
+    const response = await fetch(new URL('/.well-known/t3/environment', origin), { signal: AbortSignal.timeout(3000) });
+    return response.ok ? origin : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function isReachable(url: string): Promise<boolean> {
