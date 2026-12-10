@@ -1,4 +1,4 @@
-// The HTML of the chat tab. What it does is in media/chat.js.
+// The HTML of the chat tab. What it does is in media/chat.js; media/markdown.js draws answers.
 import * as vscode from 'vscode';
 import { randomBytes } from 'crypto';
 
@@ -38,6 +38,7 @@ export function chatPage(webview: vscode.Webview, media: vscode.Uri): string {
     <button id="send">Send</button>
   </div>
 </footer>
+<script nonce="${nonce}" src="${file('markdown.js')}"></script>
 <script nonce="${nonce}" src="${file('chat.js')}"></script>
 </body>
 </html>`;

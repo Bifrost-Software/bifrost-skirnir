@@ -45,8 +45,68 @@ main > * {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.md {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .md > * {
-  margin-bottom: 6px;
+  margin: 0 0 8px;
+}
+.md h3,
+.md h4,
+.md h5,
+.md h6 {
+  margin: 14px 0 6px;
+  font-size: 1em;
+  line-height: 1.3;
+}
+.md h3 {
+  font-size: 1.15em;
+}
+.md > :first-child {
+  margin-top: 0;
+}
+.md ul,
+.md ol {
+  padding-left: 20px;
+}
+.md li {
+  margin-bottom: 3px;
+}
+.md li > ul,
+.md li > ol {
+  margin-top: 3px;
+}
+.md blockquote {
+  padding-left: 10px;
+  border-left: 2px solid var(--vscode-textBlockQuote-border);
+  color: var(--vscode-descriptionForeground);
+}
+.md hr {
+  border: 0;
+  border-top: 1px solid var(--vscode-widget-border, var(--vscode-input-background));
+}
+.md .table {
+  overflow-x: auto;
+}
+.md table {
+  border-collapse: collapse;
+  font-size: 0.95em;
+}
+.md th,
+.md td {
+  padding: 3px 8px;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-input-background));
+  text-align: left;
+  vertical-align: top;
+  /* Words stay whole; a wide table scrolls instead. */
+  overflow-wrap: normal;
+}
+.md .link {
+  color: var(--vscode-textLink-foreground);
+}
+.md .address {
+  color: var(--vscode-descriptionForeground);
 }
 .user {
   padding: 6px 10px;

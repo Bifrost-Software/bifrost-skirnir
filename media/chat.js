@@ -52,27 +52,6 @@
       (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')
     );
 
-  /** Just enough Markdown to read comfortably: code blocks, inline code and bold. */
-  function markdown(text) {
-    const root = el('div', 'md');
-    text.split(/^[ \t]*(```[^\n]*)$/m).reduce((isInCode, part) => {
-      if (part.startsWith('```')) return !isInCode;
-      if (isInCode) {
-        root.append(el('pre', undefined, part.replace(/^\n|\n$/g, '')));
-      } else if (part.trim()) {
-        const paragraph = el('div', 'text');
-        for (const piece of part.trim().split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
-          if (/^`.+`$/.test(piece)) paragraph.append(el('code', undefined, piece.slice(1, -1)));
-          else if (/^\*\*.+\*\*$/.test(piece)) paragraph.append(el('strong', undefined, piece.slice(2, -2)));
-          else paragraph.append(piece);
-        }
-        root.append(paragraph);
-      }
-      return isInCode;
-    }, false);
-    return root;
-  }
-
   function fold(summary, body, status) {
     const node = el('details', 'tool ' + status);
     node.append(el('summary', undefined, summary));
@@ -276,12 +255,34 @@
     return askingForOutput(fold(summary, body, item.status), item);
   }
 
+  /** Sign-in notices come by the dozen: say what they are, and list the names by plugin. */
+  function noticeFold(lines) {
+    const byPlugin = new Map();
+    const others = [];
+    for (const line of lines) {
+      const name = /^MCP server (\S+) needs a sign-in$/.exec(line)?.[1];
+      if (!name) {
+        others.push(line);
+        continue;
+      }
+      const parts = name.replace(/^plugin:/, '').split(':');
+      const server = parts.pop();
+      const plugin = parts.join(':') || 'other';
+      byPlugin.set(plugin, [...(byPlugin.get(plugin) ?? []), server]);
+    }
+    const signIns = lines.length - others.length;
+    if (!signIns) return fold(`${lines.length} notices`, lines.join('\n'), '');
+    const summary = others.length ? `${lines.length} notices, ${signIns} about sign-in` : `${signIns} connectors need a sign-in`;
+    const names = [...byPlugin].map(([plugin, servers]) => `${plugin}: ${servers.join(', ')}`);
+    return fold(summary, [...others, ...names].join('\n'), '');
+  }
+
   function draw(item) {
     switch (item.type) {
       case 'user_message':
         return userMessage(item);
       case 'assistant_message':
-        return markdown(item.text ?? '');
+        return window.skirnirMarkdown(item.text ?? '');
       case 'reasoning':
         return item.text ? fold('Thinking', item.text, item.status) : null;
       case 'command_execution':
@@ -291,7 +292,7 @@
       case 'dynamic_tool':
         return toolCall(item);
       case 'proposed_plan':
-        return markdown(item.text ?? '');
+        return window.skirnirMarkdown(item.text ?? '');
       case 'todo_list':
         return fold('Plan', item.steps ?? '', item.status);
       case 'approval_request':
@@ -301,7 +302,7 @@
       case 'checkpoint':
         return null;
       case 'notices':
-        return fold(`${item.lines.length} notices`, item.lines.join('\n'), '');
+        return noticeFold(item.lines);
       default:
         return el('div', 'muted', item.title || item.note || item.type.replace(/_/g, ' '));
     }

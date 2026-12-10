@@ -18,7 +18,7 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.4.10.vsix
+code --install-extension skirnir-0.4.11.vsix
 ```
 
 ## Chat tab
