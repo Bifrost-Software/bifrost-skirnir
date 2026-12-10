@@ -131,7 +131,8 @@ export class McpClient {
       content?: { type: string; text?: string }[];
     };
     if (result.isError) {
-      throw new Error(errorText(result.content?.[0]?.text) ?? `T3 couldn't run ${name}.`);
+      const message = errorText(result.content?.[0]?.text);
+      throw new Error(message ? explain(message) : `T3 couldn't run ${name}.`);
     }
     return result.structuredContent as T;
   }
@@ -200,4 +201,27 @@ function errorText(text: string | undefined): string | undefined {
   } catch {
     return text;
   }
+}
+
+/** T3's names for the access levels, as its sign-in page words them. */
+const LEVELS: Record<string, string> = {
+  'approval-required': 'Supervised',
+  'auto-accept-edits': 'Auto-accept edits',
+  auto: 'Auto',
+  'full-access': 'Full access',
+};
+
+/** Rewords T3's refusals about access, which are written for agents. Other messages are kept. */
+function explain(message: string): string {
+  if (message.includes('approved for read-only access')) {
+    return 'Skírnir was approved for Read only. To start or reply to threads, run "Skírnir: Sign Out of Threads View", then sign in with Supervised or higher.';
+  }
+  const above = message.match(/runs in ([a-z-]+)\/\w+, above this caller's ([a-z-]+)\/\w+ limit/);
+  const needed = above && LEVELS[above[1]];
+  const approved = above && LEVELS[above[2]];
+  // The same level on both sides means something else is over the limit, so T3's text says more.
+  if (needed && approved && needed !== approved) {
+    return `This thread runs with ${needed}, but Skírnir was approved for ${approved}. Do this in T3, or sign out and sign in with ${needed}.`;
+  }
+  return message;
 }
