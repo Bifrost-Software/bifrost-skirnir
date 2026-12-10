@@ -4,6 +4,10 @@
   "description": "Unofficial companion for T3 Code: your threads in the activity bar, and T3's own page in VS Code's browser.",
   "version": "0.3.6",
   "publisher": "milovanloon",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Bifrost-Software/bifrost-skirnir.git"
+  },
   "license": "MIT",
   "engines": {
     "vscode": "^1.90.0"
