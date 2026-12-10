@@ -73,6 +73,8 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   private project?: Project;
   private timer?: NodeJS.Timeout;
   private refreshing?: Promise<void>;
+  /** Finished threads found to have no open question, with the version that was checked. */
+  private readonly noQuestion = new Map<string, string>();
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -136,13 +138,15 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
         projectId: this.project.id,
         limit: 30,
       });
-      // The list says "running" for a thread that is waiting for the person, so look closer.
+      // The list doesn't say what is waiting for the person, so look closer.
       await Promise.all(
-        threads
-          .filter((t) => ACTIVE.includes(t.status))
-          .map(async (t) => {
+        threads.map(async (t) => {
+          if (ACTIVE.includes(t.status)) {
             t.needs = await this.needs(client, t.threadId);
-          })
+          } else if (t.status === 'completed' || t.status === 'idle') {
+            t.needs = await this.openQuestion(client, t);
+          }
+        })
       );
       this.threads = threads;
       this.show(threads.length ? 'ready' : 'empty');
@@ -375,8 +379,9 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
           const who = item.type === 'user_message' ? 'You' : item.type === 'assistant_message' ? 'Agent' : item.type;
           return `## ${who}\n\n${item.text}${item.textTruncated ? '\n\n*(cut off; open in T3 for the rest)*' : ''}`;
         });
-      // T3 keeps counting an unanswered request after its run was stopped.
-      const waiting = thread.pendingRequestCount && ACTIVE.includes(thread.status) ? ' · **waiting for you**' : '';
+      // Not pendingRequestCount: T3 keeps counting an unanswered approval after its run was stopped.
+      const needs = this.threads.find((t) => t.threadId === uri.query)?.needs;
+      const waiting = needs ? ` · **needs your ${needs}**` : '';
       const earlier = earlierPosition != null ? '*(older messages: open in T3)*\n\n' : '';
       return `# ${thread.title}\n\n${thread.status} · ${thread.model}${waiting}\n\n${earlier}${messages.join('\n\n')}\n`;
     } catch (err) {
@@ -460,6 +465,22 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
       this.threads.map((thread) => ({ label: thread.title, description: thread.needs ?? thread.status, thread }))
     );
     return picked?.thread;
+  }
+
+  /** Some agents ask a question and end their turn, leaving it open on a finished thread. */
+  private async openQuestion(client: McpClient, thread: Thread): Promise<Thread['needs']> {
+    if (this.noQuestion.get(thread.threadId) === thread.updatedAt) {
+      return undefined;
+    }
+    const { requestIds } = await client.call<{ requestIds: string[] }>('t3_pending_request', {
+      action: 'list',
+      threadId: thread.threadId,
+    });
+    if (requestIds.length) {
+      return 'answer';
+    }
+    this.noQuestion.set(thread.threadId, thread.updatedAt);
+    return undefined;
   }
 
   private async needs(client: McpClient, threadId: string): Promise<Thread['needs']> {
