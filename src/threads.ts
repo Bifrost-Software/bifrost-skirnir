@@ -143,7 +143,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
         threads.map(async (t) => {
           if (ACTIVE.includes(t.status)) {
             t.needs = await this.needs(client, t.threadId);
-          } else if (t.status === 'completed' || t.status === 'idle') {
+          } else if (canBeWaiting(t.status)) {
             t.needs = await this.openQuestion(client, t);
           }
         })
@@ -379,8 +379,14 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
           const who = item.type === 'user_message' ? 'You' : item.type === 'assistant_message' ? 'Agent' : item.type;
           return `## ${who}\n\n${item.text}${item.textTruncated ? '\n\n*(cut off; open in T3 for the rest)*' : ''}`;
         });
+      // A question isn't a message, so without this the document wouldn't show what is being asked.
+      const asked = canBeWaiting(thread.status) ? await openQuestions(client, uri.query) : [];
       // Not pendingRequestCount: T3 keeps counting an unanswered approval after its run was stopped.
-      const needs = this.threads.find((t) => t.threadId === uri.query)?.needs;
+      const needs = asked.length ? 'answer' : this.threads.find((t) => t.threadId === uri.query)?.needs;
+      messages.push(...asked.map(describe));
+      if (asked.length) {
+        messages.push('*To answer, use **Answer or Approve** on this thread in the Skírnir view.*');
+      }
       const waiting = needs ? ` · **needs your ${needs}**` : '';
       const earlier = earlierPosition != null ? '*(older messages: open in T3)*\n\n' : '';
       return `# ${thread.title}\n\n${thread.status} · ${thread.model}${waiting}\n\n${earlier}${messages.join('\n\n')}\n`;
@@ -492,6 +498,29 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
     const { requestIds } = await client.call<{ requestIds: string[] }>('t3_pending_request', { action: 'list', threadId });
     return requestIds.length ? 'answer' : 'approval';
   }
+}
+
+/** Whether a question can still be open: not after a run was stopped or failed. */
+function canBeWaiting(status: Status): boolean {
+  return ACTIVE.includes(status) || status === 'completed' || status === 'idle';
+}
+
+async function openQuestions(client: McpClient, threadId: string): Promise<Question[]> {
+  const { requestIds } = await client.call<{ requestIds: string[] }>('t3_pending_request', { action: 'list', threadId });
+  const requests = await Promise.all(
+    requestIds.map((requestId) =>
+      client.call<{ questions: Question[] }>('t3_pending_request', { action: 'read', threadId, requestId })
+    )
+  );
+  return requests.flatMap((request) => request.questions);
+}
+
+/** One open question as Markdown. */
+function describe(question: Question): string {
+  const options = question.options.map((o) =>
+    o.description && o.description !== o.label ? `- ${o.label}: ${o.description}` : `- ${o.label}`
+  );
+  return [`## Waiting for your answer`, question.question, options.join('\n')].filter(Boolean).join('\n\n');
 }
 
 async function ask(question: Question): Promise<string | string[] | undefined> {
