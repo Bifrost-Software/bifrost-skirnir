@@ -28,6 +28,10 @@ import { samePath, serverKey } from './threads';
 
 const CLIENT_LABEL = 'Skírnir chat for VS Code';
 const RETRY_MS = 3000;
+/** Nobody is watching the tab, so there is less hurry. */
+const HIDDEN_RETRY_MS = 30_000;
+/** Set once the chat has connected, so that it is worth connecting before the tab is opened. */
+const CONNECTED = 'chatConnected';
 const DRAW_MS = 60;
 /** Older items are left to T3's own page. */
 const SHOWN_ITEMS = 200;
@@ -58,6 +62,9 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   private leaveThread?: () => void;
   private screen: Screen = { name: 'connecting' };
   private opening = false;
+  private disposed = false;
+  /** Waiting requests already signalled, so each is announced once. */
+  private readonly noticed = new Set<string>();
   private retry?: NodeJS.Timeout;
   private drawing?: NodeJS.Timeout;
   private readonly disposables: vscode.Disposable[] = [];
@@ -74,11 +81,15 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         this.pending = [];
         this.show(undefined);
         this.draw();
+        this.signal();
       })
     );
+    // Watch from the start, so a waiting agent is noticed before the tab is ever opened.
+    void this.open();
   }
 
   dispose(): void {
+    this.disposed = true;
     this.disconnect();
     this.disposables.forEach((d) => d.dispose());
   }
@@ -89,11 +100,60 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     view.webview.options = { enableScripts: true, localResourceRoots: [media] };
     view.webview.html = page(view.webview, media);
     view.webview.onDidReceiveMessage((message) => void this.receive(message));
-    view.onDidChangeVisibility(() => (view.visible ? void this.open() : this.disconnect()));
+    // Hidden, only the thread list is followed: enough to tell when an agent is waiting.
+    view.onDidChangeVisibility(() => {
+      if (view.visible) {
+        if (this.threadId && !this.leaveThread) {
+          this.follow(this.threadId);
+        }
+        void this.open();
+      } else {
+        this.unfollow();
+      }
+    });
     view.onDidDispose(() => {
       this.view = undefined;
-      this.disconnect();
+      this.unfollow();
     });
+    this.signal();
+  }
+
+  private get showing(): boolean {
+    return this.view?.visible ?? false;
+  }
+
+  private unfollow(): void {
+    this.leaveThread?.();
+    this.leaveThread = undefined;
+  }
+
+  /** Counts waiting threads on the tab, and announces new ones while the tab is hidden. */
+  private signal(): void {
+    const project = this.connection && this.project();
+    const waiting = project ? this.shell.threadsOf(project.id).filter((t) => t.pendingRuntimeRequest) : [];
+    if (this.view) {
+      this.view.badge = waiting.length
+        ? { value: waiting.length, tooltip: `${waiting.length} T3 thread(s) waiting for you` }
+        : undefined;
+    }
+    for (const thread of waiting) {
+      const key = `${thread.id} ${thread.pendingRuntimeRequest?.createdAt}`;
+      if (!this.noticed.has(key)) {
+        this.noticed.add(key);
+        if (!this.showing) {
+          void this.announce(thread);
+        }
+      }
+    }
+  }
+
+  private async announce(thread: ShellThread): Promise<void> {
+    const what = thread.pendingRuntimeRequest?.kind === 'user_input' ? 'has a question for you' : 'needs your approval';
+    const title = thread.title.length > 60 ? `${thread.title.slice(0, 60)}…` : thread.title;
+    if (await vscode.window.showInformationMessage(`T3 thread "${title}" ${what}.`, 'Open Chat')) {
+      await vscode.commands.executeCommand('skirnir.chat.focus');
+      this.show(thread.id);
+    }
   }
 
   /** From the editor or explorer menu: the selected code, or whole files, for the next message. */
@@ -179,6 +239,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     if (base) {
       await this.context.secrets.delete(await this.secretName(base));
     }
+    await this.context.globalState.update(CONNECTED, undefined);
     this.disconnect();
     await this.open();
   }
@@ -191,9 +252,12 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     return `live:${await serverKey(base)}`;
   }
 
-  /** Connects if the view is showing and a sign-in is stored; otherwise says what is missing. */
+  /** Connects if a sign-in is stored; otherwise says what is missing. */
   private async open(): Promise<void> {
-    if (!this.view?.visible || this.opening) {
+    // With the tab hidden, only a chat that has been used here before is worth watching.
+    const wanted =
+      this.showing || Boolean(vscode.workspace.workspaceFolders?.length && this.context.globalState.get(CONNECTED));
+    if (this.disposed || !wanted || this.opening) {
       return;
     }
     clearTimeout(this.retry);
@@ -217,9 +281,10 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       }
       this.become({ name: 'connecting' });
       const connection: LiveConnection = await LiveConnection.open(base, token.accessToken, () => this.lost(connection));
-      if (!this.view?.visible) {
+      if (this.disposed) {
         return connection.close();
       }
+      void this.context.globalState.update(CONNECTED, true);
       this.connection = connection;
       this.shell = new ShellState();
       connection.subscribe(
@@ -229,10 +294,11 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
           this.shell.apply(value);
           this.screen = { name: this.project() ? 'chat' : 'noProject' };
           this.draw();
+          this.signal();
         },
         (error) => this.failed(error)
       );
-      if (this.threadId) {
+      if (this.threadId && this.showing) {
         this.follow(this.threadId);
       }
       connection.call('server.getConfig', {}).then(
@@ -268,12 +334,13 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     this.connection = undefined;
     this.leaveThread = undefined;
     this.become({ name: 'connecting' });
+    this.signal();
     this.later();
   }
 
   private later(): void {
     clearTimeout(this.retry);
-    this.retry = setTimeout(() => void this.open(), RETRY_MS);
+    this.retry = setTimeout(() => void this.open(), this.showing ? RETRY_MS : HIDDEN_RETRY_MS);
   }
 
   private disconnect(): void {
@@ -282,6 +349,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     this.connection = undefined;
     this.leaveThread = undefined;
     connection?.close();
+    this.signal();
   }
 
   private failed(error: Error): void {

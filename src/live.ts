@@ -291,7 +291,7 @@ export interface ShellThread {
   deletedAt?: string | null;
   lineage?: { relationshipToParent: string | null };
   activeRunId: string | null;
-  pendingRuntimeRequest: { kind: string } | null;
+  pendingRuntimeRequest: { kind: string; createdAt: string } | null;
 }
 
 export interface ShellProject {

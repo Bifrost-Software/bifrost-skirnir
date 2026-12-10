@@ -16,12 +16,14 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.4.3.vsix
+code --install-extension skirnir-0.4.4.vsix
 ```
 
 ## Chat tab
 
 Skírnir has a tab in the secondary side bar, beside the other AI chats. Type in the box to start a thread, choosing its model and access (**Supervised** unless you change it), or choose one of the open folder's threads to read it as it is written, reply, stop a run, **Approve** or **Deny** what the agent asks to do, and answer its questions: pick one or several options, or type your own. A reply sent while the agent is working is queued. The pickers under the box show the thread's model and access; a change applies to its next turn, and they are locked while the agent works.
+
+While the tab is hidden, a count on it and a notification with **Open Chat** tell you when a thread of this folder is waiting for an approval or an answer.
 
 Click **Connect** once. Skírnir pairs with T3 asking for two permissions only: read threads, and operate threads. Operating includes approving, and Skírnir approves only when you click. The connection lasts 30 days. **Skírnir: Disconnect Chat** forgets it in VS Code; to revoke it, use T3's **Settings → Sharing & access**. With `skirnir.serverUrl` set, Connect asks you to paste a pairing link.
 
