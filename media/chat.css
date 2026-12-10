@@ -148,6 +148,10 @@ summary {
 #picker {
   justify-content: stretch;
 }
+/* As many side by side as fit; their labels say which setting they are. */
+#options select {
+  flex: 1 1 45%;
+}
 select:disabled {
   opacity: 0.6;
 }

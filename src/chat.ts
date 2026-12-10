@@ -15,11 +15,16 @@ import {
   Model,
   ModelSelection,
   modelsFrom,
+  OptionDescriptor,
+  optionList,
+  OptionValue,
+  optionValues,
   Question,
   SCOPES,
   ShellState,
   ShellThread,
   ThreadState,
+  withPromptOptions,
 } from './live';
 import { SignInRequired, Token } from './mcp';
 import { openT3 } from './browser';
@@ -220,7 +225,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   /** The message to send: the typed text with its quotes, and the files uploaded. */
-  private async compose(connection: LiveConnection, typed: string) {
+  private async compose(connection: LiveConnection, typed: string, selection?: ModelSelection) {
     const going = [...this.pending];
     const quotes = going.flatMap((p) => ('quote' in p ? [p.quote] : []));
     const attachments: Attachment[] = [];
@@ -229,7 +234,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         attachments.push(await connection.upload(item.label, await vscode.workspace.fs.readFile(item.file)));
       }
     }
-    const text = [typed, ...quotes].filter(Boolean).join('\n\n');
+    const model = selection && this.models.find((m) => modelKey(m) === modelKey(selection));
+    const text = withPromptOptions([typed, ...quotes].filter(Boolean).join('\n\n'), model?.settings ?? [], selection?.options);
     return { text, attachments, sent: () => (this.pending = this.pending.filter((p) => !going.includes(p))) };
   }
 
@@ -422,7 +428,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   /** Messages from the page. Everything is checked against what we hold, not taken on trust. */
-  private async receive(message: { type: string; threadId?: string; requestId?: string; itemId?: string; text?: string; decision?: string; model?: string; access?: string; answers?: unknown }) {
+  private async receive(message: { type: string; threadId?: string; requestId?: string; itemId?: string; text?: string; decision?: string; model?: string; access?: string; answers?: unknown; options?: unknown }) {
     try {
       const threadId = this.threadId;
       switch (message.type) {
@@ -452,9 +458,10 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
             throw new Error('Not connected to T3, so nothing was sent.');
           }
           if (!threadId) {
-            return await this.launch(this.connection, typed, message.model, message.access);
+            return await this.launch(this.connection, typed, message.model, message.access, message.options);
           }
-          const { text, attachments, sent } = await this.compose(this.connection, typed);
+          const selection = this.shell.threads.get(threadId)?.modelSelection;
+          const { text, attachments, sent } = await this.compose(this.connection, typed, selection);
           await this.connection.command({
             type: 'message.dispatch',
             createdBy: 'user',
@@ -483,7 +490,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         }
         case 'change':
           if (threadId && threadId === message.threadId) {
-            await this.change(threadId, message.model, message.access);
+            await this.change(threadId, message.model, message.access, message.options);
           }
           return;
         case 'attachFile': {
@@ -541,16 +548,16 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   /** Starts a thread in the open folder with its first message. */
-  private async launch(connection: LiveConnection, typed: string, model?: string, access?: string): Promise<void> {
+  private async launch(connection: LiveConnection, typed: string, model?: string, access?: string, options?: unknown): Promise<void> {
     const project = this.project();
     const chosen = this.models.find((m) => modelKey(m) === model);
     if (!project || !chosen || !ACCESS.some((a) => a.value === access)) {
       throw new Error('Choose a model and access level first. Is an agent signed in in T3?');
     }
-    const modelSelection = { instanceId: chosen.instanceId, model: chosen.model };
+    const modelSelection = selectionFor(chosen, options);
     await this.context.workspaceState.update(CHOICE, { ...modelSelection, access });
     const first = typed.split('\n')[0] || this.pending[0]?.label || 'New thread';
-    const { text, attachments, sent } = await this.compose(connection, typed);
+    const { text, attachments, sent } = await this.compose(connection, typed, modelSelection);
     const threadId = randomUUID();
     await connection.call('orchestration.launchThread', {
       commandId: randomUUID(),
@@ -570,8 +577,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     this.show(threadId);
   }
 
-  /** Changes the open thread's model or access, for its next turn. */
-  private async change(threadId: string, model?: string, access?: string): Promise<void> {
+  /** Changes the open thread's model, its settings or its access, for the next turn. */
+  private async change(threadId: string, model?: string, access?: string, options?: unknown): Promise<void> {
     const thread = this.shell.threads.get(threadId);
     if (!this.connection || !thread) {
       throw new Error('Not connected to this thread, so nothing was changed.');
@@ -580,10 +587,13 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       throw new Error('Wait until the agent is done, or stop it, before changing the model or access.');
     }
     const chosen = this.models.find((m) => modelKey(m) === model);
-    if (chosen && (!thread.modelSelection || modelKey(thread.modelSelection) !== model)) {
-      const modelSelection = { instanceId: chosen.instanceId, model: chosen.model };
+    const current = thread.modelSelection;
+    const sameModel = Boolean(current && modelKey(current) === model);
+    if (chosen && (!sameModel || options !== undefined)) {
+      const modelSelection = selectionFor(chosen, options);
       await this.connection.command({ type: 'thread.model-selection.set', threadId, modelSelection });
-      this.output.appendLine(`[skirnir] Chat: thread ${threadId} now uses ${chosen.instanceId} ${chosen.model}.`);
+      const settings = (modelSelection.options ?? []).map((o) => `${o.id}=${o.value}`).join(' ');
+      this.output.appendLine(`[skirnir] Chat: thread ${threadId} now uses ${chosen.instanceId} ${chosen.model} ${settings}`);
     }
     if (ACCESS.some((a) => a.value === access) && access !== thread.runtimeMode) {
       await this.connection.command({ type: 'thread.runtime-mode.set', threadId, runtimeMode: access });
@@ -594,14 +604,17 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   /** The open thread's model and access, with the other choices. */
   private threadChoices(thread: ShellThread) {
     const current = thread.modelSelection && modelKey(thread.modelSelection);
-    const models = this.models.map((m) => ({ value: modelKey(m), label: m.name, group: m.provider }));
+    const models = this.models.map(modelChoice);
     // A model T3 no longer offers is still what this thread has.
     if (current && thread.modelSelection && !models.some((m) => m.value === current)) {
-      models.push({ value: current, label: thread.modelSelection.model, group: thread.modelSelection.instanceId });
+      const { model, instanceId } = thread.modelSelection;
+      models.push({ value: current, label: model, group: instanceId, settings: [] });
     }
+    const settings = this.models.find((m) => modelKey(m) === current)?.settings ?? [];
     return {
       models,
       model: current,
+      values: optionValues(settings, thread.modelSelection?.options),
       access: ACCESS,
       chosenAccess: thread.runtimeMode,
       locked: Boolean(thread.activeRunId || this.thread.activeRunId),
@@ -621,9 +634,12 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       known(recent) ??
       this.models.find((m) => m.isDefault) ??
       this.models[0];
+    // Settings are only carried over from a choice made for this same model.
+    const chosen = [last, project?.defaultModelSelection].find((s) => s && model && modelKey(s) === modelKey(model));
     return {
-      models: this.models.map((m) => ({ value: modelKey(m), label: m.name, group: m.provider })),
+      models: this.models.map(modelChoice),
       model: model && modelKey(model),
+      values: optionValues(model?.settings ?? [], chosen?.options),
       access: ACCESS,
       chosenAccess: last?.access ?? ACCESS[0].value,
       locked: false,
@@ -747,6 +763,17 @@ function answersFor(questions: Question[], given: unknown): Record<string, strin
   return answers;
 }
 
+/** A model as the page lists it, with the settings it offers. */
+function modelChoice(model: Model): { value: string; label: string; group: string; settings: OptionDescriptor[] } {
+  return { value: modelKey(model), label: model.name, group: model.provider, settings: model.settings };
+}
+
+/** The selection T3 stores: the model, with any settings the page chose for it. */
+function selectionFor(model: Model, values: unknown): ModelSelection & { options?: OptionValue[] } {
+  const options = optionList(model.settings, values);
+  return { instanceId: model.instanceId, model: model.model, ...(options.length ? { options } : {}) };
+}
+
 function modelKey(selection: ModelSelection): string {
   return `${selection.instanceId}\n${selection.model}`;
 }
@@ -779,6 +806,7 @@ function page(webview: vscode.Webview, media: vscode.Uri): string {
     <select id="model" aria-label="Model"></select>
     <select id="access" aria-label="Access" title="What the agent may do without asking"></select>
   </div>
+  <div id="options" class="row" hidden></div>
   <div class="row">
     <button id="addFile" class="quiet" title="Attach files">＋ File</button>
     <button id="addSelection" class="quiet" title="Attach the code selected in the editor">＋ Selection</button>

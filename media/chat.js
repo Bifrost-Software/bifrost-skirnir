@@ -9,6 +9,9 @@
   const input = byId('input');
   const model = byId('model');
   const access = byId('access');
+  const options = byId('options');
+  /** The latest picker state, for redrawing the settings when another model is chosen. */
+  let choices;
   const problem = byId('problem');
   /** Drawn items by id, so unchanged ones keep their place, selection and open state. */
   const drawn = new Map();
@@ -337,6 +340,53 @@
     apply(model, picker.model, key);
     apply(access, picker.chosenAccess, key);
     model.disabled = access.disabled = picker.locked;
+    choices = { ...picker, key };
+    drawSettings();
+  }
+
+  /** One list per setting of the selected model, such as reasoning effort. */
+  function drawSettings() {
+    const settings = choices.models.find((m) => m.value === model.value)?.settings ?? [];
+    // Another model starts on its own defaults.
+    const values = model.value === choices.model ? choices.values : {};
+    const signature = JSON.stringify([choices.key, model.value, settings, values]);
+    if (options.dataset.signature !== signature) {
+      options.dataset.signature = signature;
+      options.replaceChildren(...settings.map((setting) => settingList(setting, values[setting.id])));
+    }
+    options.hidden = !settings.length;
+    options.querySelectorAll('select').forEach((list) => (list.disabled = choices.locked));
+  }
+
+  function settingList(setting, value) {
+    const list = el('select');
+    list.dataset.setting = setting.id;
+    list.setAttribute('aria-label', setting.label);
+    const named = (text) => `${setting.label}: ${text}`;
+    if (setting.type === 'boolean') {
+      list.dataset.boolean = 'true';
+      list.append(new Option(named('Off'), 'false'), new Option(named('On'), 'true'));
+      list.value = String(value ?? setting.currentValue ?? false);
+    } else {
+      const standard = setting.currentValue ?? setting.options?.find((o) => o.isDefault)?.id;
+      // Without a default of its own, leaving it unset is a choice too.
+      if (!standard) list.append(new Option(named('Default'), ''));
+      for (const option of setting.options ?? []) list.append(new Option(named(option.label), option.id));
+      list.value = value ?? standard ?? '';
+    }
+    list.addEventListener('change', () => {
+      if (threadId) post('change', { threadId, model: model.value, options: settingValues() });
+    });
+    return list;
+  }
+
+  function settingValues() {
+    return Object.fromEntries(
+      [...options.querySelectorAll('select')].map((list) => [
+        list.dataset.setting,
+        list.dataset.boolean ? list.value === 'true' : list.value,
+      ])
+    );
   }
 
   function apply(select, value, key) {
@@ -395,6 +445,7 @@
     byId('stop').hidden = !state.working;
     byId('send').textContent = !state.threadId ? 'Start' : state.working ? 'Queue' : 'Send';
     byId('picker').hidden = !state.picker;
+    if (!state.picker) options.hidden = true;
     input.placeholder = state.threadId
       ? 'Reply (Enter to send, Shift+Enter for a new line)'
       : 'What should the agent do? (Enter to start)';
@@ -421,12 +472,15 @@
     if (sending || (!input.value.trim() && !hasPending)) return;
     sending = true;
     problem.hidden = true;
-    post('send', { text: input.value, model: model.value, access: access.value });
+    post('send', { text: input.value, model: model.value, access: access.value, options: settingValues() });
   }
 
   select.addEventListener('change', () => post('select', { threadId: select.value }));
   // On an open thread a choice is a change; for a new one it waits for the first message.
-  model.addEventListener('change', () => threadId && post('change', { threadId, model: model.value }));
+  model.addEventListener('change', () => {
+    drawSettings();
+    if (threadId) post('change', { threadId, model: model.value });
+  });
   access.addEventListener('change', () => threadId && post('change', { threadId, access: access.value }));
   byId('new').addEventListener('click', () => {
     post('select', { threadId: '' });
@@ -455,6 +509,7 @@
       problem.hidden = false;
       delete model.dataset.applied;
       delete access.dataset.applied;
+      delete options.dataset.signature;
       sending = false;
       answered.clear();
     }

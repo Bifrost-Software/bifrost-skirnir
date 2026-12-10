@@ -16,12 +16,12 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.4.4.vsix
+code --install-extension skirnir-0.4.5.vsix
 ```
 
 ## Chat tab
 
-Skírnir has a tab in the secondary side bar, beside the other AI chats. Type in the box to start a thread, choosing its model and access (**Supervised** unless you change it), or choose one of the open folder's threads to read it as it is written, reply, stop a run, **Approve** or **Deny** what the agent asks to do, and answer its questions: pick one or several options, or type your own. A reply sent while the agent is working is queued. The pickers under the box show the thread's model and access; a change applies to its next turn, and they are locked while the agent works.
+Skírnir has a tab in the secondary side bar, beside the other AI chats. Type in the box to start a thread, choosing its model and access (**Supervised** unless you change it), or choose one of the open folder's threads to read it as it is written, reply, stop a run, **Approve** or **Deny** what the agent asks to do, and answer its questions: pick one or several options, or type your own. A reply sent while the agent is working is queued. The pickers under the box show the thread's model and access, and the model's own settings such as reasoning effort or fast mode; a change applies to its next turn, and they are locked while the agent works.
 
 While the tab is hidden, a count on it and a notification with **Open Chat** tell you when a thread of this folder is waiting for an approval or an answer.
 
@@ -31,7 +31,7 @@ The tab uses the interface of T3's own app, which isn't documented. A T3 update 
 
 **＋ File** attaches files to the next message (images up to 10 MB, others up to 50 MB), and **＋ Selection** quotes the code selected in the editor, with its file and line numbers. **Add to Skírnir Chat** on the editor and explorer right-click menus does the same. Attachments wait above the box until you send or remove them.
 
-Not in the chat yet: model options such as reasoning effort and pasting or dropping images.
+Not in the chat yet: pasting or dropping images.
 
 ## Threads view
 

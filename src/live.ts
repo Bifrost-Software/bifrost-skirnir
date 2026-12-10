@@ -239,12 +239,62 @@ function failure(cause: unknown): string {
 export interface ModelSelection {
   instanceId: string;
   model: string;
+  options?: OptionValue[];
+}
+
+export interface OptionValue {
+  id: string;
+  value: string | boolean;
+}
+
+/** A setting a model offers, such as reasoning effort or fast mode. */
+export interface OptionDescriptor {
+  id: string;
+  label: string;
+  type: 'select' | 'boolean';
+  options?: { id: string; label: string; isDefault?: boolean }[];
+  currentValue?: string | boolean;
+  /** Values the agent only hears about when the message says so. */
+  promptInjectedValues?: string[];
 }
 
 export interface Model extends ModelSelection {
   name: string;
   provider: string;
   isDefault: boolean;
+  settings: OptionDescriptor[];
+}
+
+/** Each setting's value for a selection: chosen, else the model's default. '' means unset. */
+export function optionValues(settings: OptionDescriptor[], chosen?: OptionValue[]): Record<string, string | boolean> {
+  return Object.fromEntries(
+    settings.map((setting) => {
+      const value = chosen?.find((o) => o.id === setting.id)?.value;
+      const standard =
+        setting.currentValue ??
+        (setting.type === 'boolean' ? false : (setting.options?.find((o) => o.isDefault)?.id ?? ''));
+      return [setting.id, value ?? standard];
+    })
+  );
+}
+
+/** The values that fit these settings, as T3 wants them. Anything else is dropped. */
+export function optionList(settings: OptionDescriptor[], values: unknown): OptionValue[] {
+  const given = (values ?? {}) as Record<string, unknown>;
+  return settings.flatMap(({ id, type, options }) => {
+    const value = given[id];
+    const fits =
+      type === 'boolean' ? typeof value === 'boolean' : typeof value === 'string' && options?.some((o) => o.id === value);
+    return fits ? [{ id, value: value as string | boolean }] : [];
+  });
+}
+
+/** The message text, with the word some options need in it. */
+export function withPromptOptions(text: string, settings: OptionDescriptor[], chosen?: OptionValue[]): string {
+  const asked = settings.some((s) =>
+    chosen?.some((o) => o.id === s.id && o.value === 'ultrathink' && s.promptInjectedValues?.includes('ultrathink'))
+  );
+  return asked && !/^ultrathink:/i.test(text) ? `Ultrathink:\n${text}` : text;
 }
 
 /** How much a thread may do without asking, in T3's words. The first is the most cautious. */
@@ -257,14 +307,21 @@ export const ACCESS = [
 
 /** The models of the agents T3 can use right now, from `server.getConfig`. */
 export function modelsFrom(config: unknown): Model[] {
-  const { providers } = config as {
+  const { providers, modelCapabilityProfiles } = config as {
+    /** T3 may list settings shared by several models once, here. */
+    modelCapabilityProfiles?: Record<string, OptionDescriptor[]>;
     providers?: {
       instanceId: string;
       displayName?: string;
       enabled?: boolean;
       installed?: boolean;
       auth?: { status?: string };
-      models?: { slug: string; name?: string; isDefault?: boolean }[];
+      models?: {
+        slug: string;
+        name?: string;
+        isDefault?: boolean;
+        capabilities?: { optionDescriptors?: OptionDescriptor[]; optionProfileId?: string } | null;
+      }[];
     }[];
   };
   return (providers ?? [])
@@ -276,6 +333,8 @@ export function modelsFrom(config: unknown): Model[] {
         name: m.name ?? m.slug,
         provider: p.displayName ?? p.instanceId,
         isDefault: Boolean(m.isDefault),
+        settings:
+          m.capabilities?.optionDescriptors ?? modelCapabilityProfiles?.[m.capabilities?.optionProfileId ?? ''] ?? [],
       }))
     );
 }
