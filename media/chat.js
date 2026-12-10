@@ -55,9 +55,9 @@
   /** Just enough Markdown to read comfortably: code blocks, inline code and bold. */
   function markdown(text) {
     const root = el('div', 'md');
-    text.split(/^[ \t]*(```[^\n]*)$/m).reduce((inCode, part) => {
-      if (part.startsWith('```')) return !inCode;
-      if (inCode) {
+    text.split(/^[ \t]*(```[^\n]*)$/m).reduce((isInCode, part) => {
+      if (part.startsWith('```')) return !isInCode;
+      if (isInCode) {
         root.append(el('pre', undefined, part.replace(/^\n|\n$/g, '')));
       } else if (part.trim()) {
         const paragraph = el('div', 'text');
@@ -68,7 +68,7 @@
         }
         root.append(paragraph);
       }
-      return inCode;
+      return isInCode;
     }, false);
     return root;
   }
@@ -87,7 +87,7 @@
   }
 
   function approval(item) {
-    if (!item.pending) {
+    if (!item.isPending) {
       const outcome = item.status === 'completed' ? 'approved' : item.status === 'cancelled' ? 'not approved' : item.status;
       return fold(`Approval ${outcome}: ${inner(plain(item.prompt ?? item.requestKind ?? ''))}`, plain(item.prompt ?? ''), item.status);
     }
@@ -97,12 +97,12 @@
     if (item.prompt) card.append(el('pre', undefined, plain(item.prompt)));
     if (!answered.has(item.requestId)) {
       const row = el('div', 'row');
-      const decide = (decision) => () => {
+      const handleDecision = (decision) => () => {
         answered.add(item.requestId);
         row.querySelectorAll('button').forEach((b) => (b.disabled = true));
         post('decide', { threadId, requestId: item.requestId, decision });
       };
-      row.append(button('Deny', decide('decline'), 'quiet'), button('Approve', decide('accept')));
+      row.append(button('Deny', handleDecision('decline'), 'quiet'), button('Approve', handleDecision('accept')));
       card.append(row);
     } else {
       card.append(el('div', 'muted', 'Answer sent…'));
@@ -117,134 +117,166 @@
     return question.multiSelect ? values : values[0];
   }
 
-  function questionCard(item) {
-    const questions = item.questions ?? [];
-    if (!item.pending) {
-      const node = el('div', 'asked');
-      for (const question of questions) {
-        node.append(el('div', 'text', plain(question.question)));
-        const value = [item.answers?.[question.id] ?? []].flat().join(', ');
-        node.append(el('div', 'muted', value ? `Answer: ${plain(value)}` : 'Not answered'));
-      }
-      return node;
+  /** A listener that submits on Enter; Shift+Enter still starts a new line. */
+  const handleEnter = (submit) => (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      submit();
     }
+  };
+
+  function draftFor(requestId, question) {
+    const key = `${requestId}\n${question.id}`;
+    if (!drafts.has(key)) drafts.set(key, { picked: new Set(), text: question.initialAnswer ?? '' });
+    return drafts.get(key);
+  }
+
+  /** Questions that are no longer open, with what was answered. */
+  function answeredQuestions(item) {
+    const node = el('div', 'asked');
+    for (const question of item.questions ?? []) {
+      node.append(el('div', 'text', plain(question.question)));
+      const value = [item.answers?.[question.id] ?? []].flat().join(', ');
+      node.append(el('div', 'muted', value ? `Answer: ${plain(value)}` : 'Not answered'));
+    }
+    return node;
+  }
+
+  function optionRow(question, option, name, draft) {
+    const value = option.value ?? option.label;
+    const box = el('input');
+    box.type = question.multiSelect ? 'checkbox' : 'radio';
+    box.name = name;
+    box.checked = draft.picked.has(value);
+    const words = el('span', undefined, plain(option.label));
+    if (option.description && option.description !== option.label) words.append(el('span', 'muted', plain(option.description)));
+    const label = el('label', 'option');
+    label.append(box, words);
+    return { label, box, value };
+  }
+
+  function answerField(hasOptions, text) {
+    const field = el('textarea');
+    field.rows = hasOptions ? 1 : 3;
+    field.placeholder = hasOptions ? 'Or type your own answer' : 'Type your answer';
+    field.value = text;
+    return field;
+  }
+
+  /** Keeps the draft up to date. With one answer only, an option and typed text replace each other. */
+  function followDraft(question, draft, rows, other, handleChange) {
+    for (const { box, value } of rows) {
+      box.addEventListener('change', () => {
+        if (!question.multiSelect) {
+          draft.picked.clear();
+          draft.text = '';
+          if (other) other.value = '';
+        }
+        if (box.checked) draft.picked.add(value);
+        else draft.picked.delete(value);
+        handleChange();
+      });
+    }
+    other?.addEventListener('input', () => {
+      draft.text = other.value;
+      if (!question.multiSelect && other.value) {
+        draft.picked.clear();
+        rows.forEach(({ box }) => (box.checked = false));
+      }
+      handleChange();
+    });
+  }
+
+  /** One question: its options, and room to type another answer. */
+  function questionGroup(question, name, draft, { handleChange, handleSubmit }) {
+    const group = el('fieldset');
+    group.append(el('legend', 'text', plain(question.question)));
+    const rows = (question.options ?? []).map((option) => optionRow(question, option, name, draft));
+    group.append(...rows.map((row) => row.label));
+    const hasField = question.allowCustomAnswer !== false || !rows.length;
+    const other = hasField ? answerField(rows.length > 0, draft.text) : undefined;
+    if (other) {
+      other.addEventListener('keydown', handleEnter(handleSubmit));
+      group.append(other);
+    }
+    followDraft(question, draft, rows, other, handleChange);
+    return group;
+  }
+
+  function questionCard(item) {
+    if (!item.isPending) return answeredQuestions(item);
+    const questions = item.questions ?? [];
     const card = el('section', 'approval');
     card.append(el('strong', undefined, 'The agent asks'));
-    const sent = answered.has(item.requestId);
-    const row = el('div', 'row');
-    const answers = () => Object.fromEntries(questions.map((q) => [q.id, chosen(q, drafts.get(`${item.requestId}\n${q.id}`))]));
-    const complete = () => questions.every((q) => q.required === false || answers()[q.id]?.length);
-    const submit = () => {
-      if (answered.has(item.requestId) || !complete()) return;
+    const isSent = answered.has(item.requestId);
+    const answers = () => Object.fromEntries(questions.map((q) => [q.id, chosen(q, draftFor(item.requestId, q))]));
+    const isComplete = () => questions.every((q) => q.required === false || answers()[q.id]?.length);
+    const handleSubmit = () => {
+      if (answered.has(item.requestId) || !isComplete()) return;
       answered.add(item.requestId);
       card.querySelectorAll('input, textarea, button').forEach((node) => (node.disabled = true));
       post('answer', { threadId, requestId: item.requestId, answers: answers() });
     };
-    const send = button('Answer', submit);
-    const update = () => (send.disabled = sent || !complete());
-
+    const answerButton = button('Answer', handleSubmit);
+    const handleChange = () => (answerButton.disabled = isSent || !isComplete());
     questions.forEach((question, index) => {
-      const key = `${item.requestId}\n${question.id}`;
-      if (!drafts.has(key)) drafts.set(key, { picked: new Set(), text: question.initialAnswer ?? '' });
-      const draft = drafts.get(key);
-      const group = el('fieldset');
-      group.disabled = sent;
-      group.append(el('legend', 'text', plain(question.question)));
-      const boxes = [];
-      let other;
-      for (const option of question.options ?? []) {
-        const value = option.value ?? option.label;
-        const label = el('label', 'option');
-        const box = el('input');
-        box.type = question.multiSelect ? 'checkbox' : 'radio';
-        box.name = `${item.requestId}-${index}`;
-        box.checked = draft.picked.has(value);
-        box.addEventListener('change', () => {
-          if (!question.multiSelect) {
-            // One answer only: choosing an option replaces typed text.
-            draft.picked.clear();
-            draft.text = '';
-            if (other) other.value = '';
-          }
-          if (box.checked) draft.picked.add(value);
-          else draft.picked.delete(value);
-          update();
-        });
-        boxes.push(box);
-        const words = el('span', undefined, plain(option.label));
-        if (option.description && option.description !== option.label) words.append(el('span', 'muted', plain(option.description)));
-        label.append(box, words);
-        group.append(label);
-      }
-      if (question.allowCustomAnswer !== false || !boxes.length) {
-        other = el('textarea');
-        other.rows = boxes.length ? 1 : 3;
-        other.placeholder = boxes.length ? 'Or type your own answer' : 'Type your answer';
-        other.value = draft.text;
-        other.addEventListener('input', () => {
-          draft.text = other.value;
-          if (!question.multiSelect && other.value) {
-            draft.picked.clear();
-            boxes.forEach((box) => (box.checked = false));
-          }
-          update();
-        });
-        other.addEventListener('keydown', (event) => {
-          if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-            event.preventDefault();
-            submit();
-          }
-        });
-        group.append(other);
-      }
+      const draft = draftFor(item.requestId, question);
+      const group = questionGroup(question, `${item.requestId}-${index}`, draft, { handleChange, handleSubmit });
+      group.disabled = isSent;
       card.append(group);
     });
-
-    update();
-    row.append(button('Open in T3', () => post('openInT3'), 'quiet'), send);
+    handleChange();
+    const row = el('div', 'row');
+    row.append(button('Open in T3', () => post('openInT3'), 'quiet'), answerButton);
     card.append(row);
-    if (sent) card.append(el('div', 'muted', 'Answer sent…'));
+    if (isSent) card.append(el('div', 'muted', 'Answer sent…'));
     return card;
+  }
+
+  function userMessage(item) {
+    const node = el('div', 'user');
+    node.append(el('div', 'text', item.text ?? ''));
+    for (const name of item.files ?? []) node.append(el('div', 'muted', `Attached: ${name}`));
+    return node;
+  }
+
+  /** A fold that asks for output T3 left out, when it is opened. */
+  function askingForOutput(node, item) {
+    if (item.outputOmitted) {
+      node.addEventListener('toggle', () => node.open && post('output', { itemId: item.id }));
+    }
+    return node;
+  }
+
+  function commandRun(item) {
+    const command = item.input ?? item.title ?? 'command';
+    const body = item.output ? `${command}\n\n${item.output}` : command;
+    const verb = { completed: 'Ran', running: 'Running', waiting: 'Waiting', cancelled: 'Not run', failed: 'Failed' };
+    // T3 titles its own steps, such as preparing the workspace.
+    const summary = item.title ?? `${verb[item.status] ?? item.status}: ${inner(command)}`;
+    return askingForOutput(fold(summary, body, item.status), item);
+  }
+
+  function toolCall(item) {
+    const summary = `Tool: ${item.toolName ?? item.title ?? 'unnamed'}`;
+    const body = [item.input, item.output].filter(Boolean).join('\n\n');
+    return askingForOutput(fold(summary, body, item.status), item);
   }
 
   function draw(item) {
     switch (item.type) {
-      case 'user_message': {
-        const node = el('div', 'user');
-        node.append(el('div', 'text', item.text ?? ''));
-        for (const name of item.files ?? []) node.append(el('div', 'muted', `Attached: ${name}`));
-        return node;
-      }
+      case 'user_message':
+        return userMessage(item);
       case 'assistant_message':
         return markdown(item.text ?? '');
       case 'reasoning':
         return item.text ? fold('Thinking', item.text, item.status) : null;
-      case 'command_execution': {
-        const command = item.input ?? item.title ?? 'command';
-        const body = item.output ? `${command}\n\n${item.output}` : command;
-        const verb = { completed: 'Ran', running: 'Running', waiting: 'Waiting', cancelled: 'Not run', failed: 'Failed' };
-        // T3 titles its own steps, such as preparing the workspace.
-        const summary = item.title ?? `${verb[item.status] ?? item.status}: ${inner(command)}`;
-        const node = fold(summary, body, item.status);
-        if (item.outputOmitted) {
-          node.addEventListener('toggle', () => node.open && post('output', { itemId: item.id }));
-        }
-        return node;
-      }
+      case 'command_execution':
+        return commandRun(item);
       case 'file_change':
         return el('div', 'muted', `Changed ${item.fileName} +${item.additions ?? 0} −${item.deletions ?? 0}`);
       case 'dynamic_tool':
-      {
-        const node = fold(
-          `Tool: ${item.toolName ?? item.title ?? 'unnamed'}`,
-          [item.input, item.output].filter(Boolean).join('\n\n'),
-          item.status
-        );
-        if (item.outputOmitted) {
-          node.addEventListener('toggle', () => node.open && post('output', { itemId: item.id }));
-        }
-        return node;
-      }
+        return toolCall(item);
       case 'proposed_plan':
         return markdown(item.text ?? '');
       case 'todo_list':
@@ -277,10 +309,10 @@
     return grouped;
   }
 
-  function drawItems(items, earlier) {
-    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  function drawItems(items, hasEarlier) {
+    const isAtBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     const nodes = [];
-    if (earlier) nodes.push(el('div', 'muted', 'Older messages: open the thread in T3.'));
+    if (hasEarlier) nodes.push(el('div', 'muted', 'Older messages: open the thread in T3.'));
     for (const item of group(items)) {
       const key = JSON.stringify(item) + answered.has(item.requestId);
       let entry = drawn.get(item.id);
@@ -298,7 +330,7 @@
       if (log.children[i] !== node) log.insertBefore(node, log.children[i] ?? null);
     });
     while (log.children.length > nodes.length) log.lastChild.remove();
-    if (atBottom) log.scrollTop = log.scrollHeight;
+    if (isAtBottom) log.scrollTop = log.scrollHeight;
   }
 
   function notice(text, label, type) {
@@ -346,7 +378,7 @@
     }
     apply(model, picker.model, key);
     apply(access, picker.chosenAccess, key);
-    model.disabled = access.disabled = picker.locked;
+    model.disabled = access.disabled = picker.isLocked;
     choices = { ...picker, key };
     drawSettings();
   }
@@ -362,7 +394,7 @@
       options.replaceChildren(...settings.map((setting) => settingList(setting, values[setting.id])));
     }
     options.hidden = !settings.length;
-    options.querySelectorAll('select').forEach((list) => (list.disabled = choices.locked));
+    options.querySelectorAll('select').forEach((list) => (list.disabled = choices.isLocked));
   }
 
   function settingList(setting, value) {
@@ -447,7 +479,7 @@
   function drawThreadList(state) {
     const entries = [new Option('New thread', '')];
     for (const thread of state.threads) {
-      const mark = thread.needs ? '● needs you: ' : thread.working ? '… ' : '';
+      const mark = thread.hasRequest ? '● needs you: ' : thread.isWorking ? '… ' : '';
       entries.push(new Option(mark + thread.title, thread.id));
     }
     const signature = JSON.stringify(state.threads);
@@ -460,9 +492,9 @@
   }
 
   function drawComposer(state) {
-    byId('working').hidden = !state.working;
-    byId('stop').hidden = !state.working;
-    byId('send').textContent = !state.threadId ? 'Start' : state.working ? 'Queue' : 'Send';
+    byId('working').hidden = !state.isWorking;
+    byId('stop').hidden = !state.isWorking;
+    byId('send').textContent = !state.threadId ? 'Start' : state.isWorking ? 'Queue' : 'Send';
     byId('picker').hidden = !state.picker;
     if (!state.picker) options.hidden = true;
     input.placeholder = state.threadId
@@ -476,16 +508,16 @@
     if (!state.threadId) {
       const list = el('div', 'notice');
       for (const thread of state.threads.slice(0, 10)) {
-        const label = (thread.needs ? '● ' : '') + thread.title;
+        const label = (thread.hasRequest ? '● ' : '') + thread.title;
         list.append(button(label, () => post('select', { threadId: thread.id }), 'quiet row-button'));
       }
       if (!state.threads.length) list.append(el('p', 'muted', 'No threads for this folder yet. Type below to start one.'));
       log.replaceChildren(list);
-    } else if (state.loading) {
+    } else if (state.isLoading) {
       log.replaceChildren(el('div', 'muted', 'Loading…'));
       drawn.clear();
     } else {
-      drawItems(state.items, state.earlier);
+      drawItems(state.items, state.hasEarlier);
     }
   }
 
@@ -494,7 +526,7 @@
     problem.hidden = false;
   }
 
-  function send() {
+  function handleSend() {
     void reading.then(() => {
       if (isSending || (!input.value.trim() && !hasPending)) return;
       isSending = true;
@@ -580,7 +612,7 @@
     input.focus();
   });
   byId('open').addEventListener('click', () => post('openInT3'));
-  byId('send').addEventListener('click', send);
+  byId('send').addEventListener('click', handleSend);
   byId('addFile').addEventListener('click', () => post('attachFile'));
   byId('addSelection').addEventListener('click', () => post('attachSelection'));
   byId('stop').addEventListener('click', () => post('stop'));
@@ -588,12 +620,7 @@
   window.addEventListener('dragover', handleDragOver);
   window.addEventListener('dragleave', handleDragLeave);
   window.addEventListener('drop', handleDrop);
-  input.addEventListener('keydown', (event) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-      event.preventDefault();
-      send();
-    }
-  });
+  input.addEventListener('keydown', handleEnter(handleSend));
 
   window.addEventListener('message', ({ data }) => {
     if (data.type === 'state') {

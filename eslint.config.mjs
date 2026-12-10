@@ -4,6 +4,9 @@ import { defineConfig, globalIgnores } from 'eslint/config';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+// One job per function: a longer one should be split.
+const functionLength = ['error', { max: 40, skipBlankLines: true, skipComments: true }];
+
 export default defineConfig(
   globalIgnores(['out/**', '__.vscode/**']),
   {
@@ -18,6 +21,18 @@ export default defineConfig(
       '@typescript-eslint/no-non-null-assertion': 'error',
       '@typescript-eslint/consistent-type-assertions': ['error', { assertionStyle: 'never' }],
       '@typescript-eslint/explicit-module-boundary-types': 'error',
+      '@typescript-eslint/prefer-readonly': 'error',
+      'max-lines-per-function': functionLength,
+      // Booleans read as questions. Properties of objects T3 sends keep T3's names.
+      '@typescript-eslint/naming-convention': [
+        'error',
+        {
+          selector: ['variable', 'parameter', 'classProperty', 'parameterProperty', 'classicAccessor'],
+          types: ['boolean'],
+          format: ['PascalCase'],
+          prefix: ['is', 'has', 'should', 'can'],
+        },
+      ],
     },
   },
   {
@@ -35,6 +50,8 @@ export default defineConfig(
       'no-eval': 'error',
       'no-implied-eval': 'error',
       'no-new-func': 'error',
+      // The file's wrapper is not a function to split.
+      'max-lines-per-function': functionLength,
       // Agent output must only ever be added as text.
       'no-restricted-properties': [
         'error',

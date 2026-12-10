@@ -1,35 +1,28 @@
 // The chat tab in the secondary side bar. It holds the connection and the token; the page in
 // media/ only draws what it is sent and reports clicks.
-import { isString, listOf, record, text as textOf, toError } from './guards';
-import { pastedImages } from './images';
 import * as vscode from 'vscode';
-import { randomBytes, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
+import { Attachments } from './attachments';
+import { openT3 } from './browser';
+import { chatPage } from './chatPage';
+import { Choice, modelKey, newThreadChoices, Picker, selectionFor, threadChoices } from './choices';
+import { record, text as textOf, toError } from './guards';
 import {
   ACCESS,
-  Attachment,
-  describeFile,
   exchangePairing,
-  Item,
   LiveConnection,
-  MAX_ATTACHMENTS,
-  MAX_FILE_BYTES,
-  MAX_IMAGE_BYTES,
   Model,
   ModelSelection,
   modelsFrom,
-  OptionDescriptor,
-  optionList,
-  OptionValue,
-  optionValues,
-  Question,
   SCOPES,
+  ShellProject,
   ShellState,
   ShellThread,
   ThreadState,
   withPromptOptions,
 } from './live';
-import { SignInRequired, parseToken } from './mcp';
-import { openT3 } from './browser';
+import { SignInRequired, parseToken, Token } from './mcp';
+import { answersFor, itemForPage, PageMessage, pageMessage } from './pageData';
 import { T3Server } from './server';
 import { samePath, serverKey } from './threads';
 
@@ -42,14 +35,8 @@ const CONNECTED = 'chatConnected';
 const DRAW_MS = 60;
 /** Older items are left to T3's own page. */
 const SHOWN_ITEMS = 200;
-const SHOWN_CHARS = 20_000;
 /** The model and access last used to start a thread in this folder. */
 const CHOICE = 'chatChoice';
-
-type Choice = ModelSelection & { access: string };
-
-/** Something to go with the next message: a file or image to upload, or selected code to quote. */
-type Pending = { id: string; label: string } & ({ file: vscode.Uri } | { image: Uint8Array } | { quote: string });
 
 type Screen =
   | { name: 'stopped' | 'connect' | 'noProject' | 'connecting' }
@@ -62,14 +49,14 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   private shell = new ShellState();
   private thread = new ThreadState();
   private threadId?: string;
-  private models: Model[] = [];
-  private pending: Pending[] = [];
+  private models: readonly Model[] = [];
+  private readonly attachments = new Attachments(() => this.draw());
   /** A thread just started here, which the list may not show yet. */
   private launched?: string;
   private leaveThread?: () => void;
   private screen: Screen = { name: 'connecting' };
-  private opening = false;
-  private disposed = false;
+  private isOpening = false;
+  private isDisposed = false;
   /** Waiting requests already signalled, so each is announced once. */
   private readonly noticed = new Set<string>();
   private retry?: NodeJS.Timeout;
@@ -85,7 +72,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       vscode.window.registerWebviewViewProvider('skirnir.chat', this),
       server.onDidChange(() => void this.open()),
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
-        this.pending = [];
+        this.attachments.clear();
         this.show(undefined);
         this.draw();
         this.signal();
@@ -96,7 +83,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   dispose(): void {
-    this.disposed = true;
+    this.isDisposed = true;
     this.disconnect();
     this.disposables.forEach((d) => {
       d.dispose();
@@ -107,7 +94,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     this.view = view;
     const media = vscode.Uri.joinPath(this.context.extensionUri, 'media');
     view.webview.options = { enableScripts: true, localResourceRoots: [media] };
-    view.webview.html = page(view.webview, media);
+    view.webview.html = chatPage(view.webview, media);
     view.webview.onDidReceiveMessage((message: unknown) => void this.receive(pageMessage(message)));
     // Hidden, only the thread list is followed: enough to tell when an agent is waiting.
     view.onDidChangeVisibility(() => {
@@ -127,7 +114,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     this.signal();
   }
 
-  private get showing(): boolean {
+  private get isShowing(): boolean {
     return this.view?.visible ?? false;
   }
 
@@ -149,7 +136,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       const key = `${thread.id} ${thread.pendingRuntimeRequest?.createdAt}`;
       if (!this.noticed.has(key)) {
         this.noticed.add(key);
-        if (!this.showing) {
+        if (!this.isShowing) {
           void this.announce(thread);
         }
       }
@@ -166,102 +153,18 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   /** From the editor or explorer menu: the selected code, or whole files, for the next message. */
-  async add(uri?: vscode.Uri, uris?: vscode.Uri[]): Promise<void> {
-    const editor = vscode.window.activeTextEditor;
-    const selected =
-      editor && !editor.selection.isEmpty && (!uri || uri.toString() === editor.document.uri.toString());
-    if (selected && (uris?.length ?? 0) < 2) {
-      this.addSelection();
-    } else {
-      const files = uris?.length ? uris : [uri ?? editor?.document.uri].filter((u) => u !== undefined);
-      if (!files.length) {
-        throw new Error('Open a file or select some code first.');
-      }
-      await this.addFiles(files);
-    }
+  async add(uri?: vscode.Uri, uris?: readonly vscode.Uri[]): Promise<void> {
+    await this.attachments.addFromMenu(uri, uris);
     await vscode.commands.executeCommand('skirnir.chat.focus');
-  }
-
-  private addSelection(): void {
-    const editor = vscode.window.activeTextEditor;
-    if (!editor || editor.selection.isEmpty) {
-      throw new Error('Select some code in the editor first.');
-    }
-    const path = vscode.workspace.asRelativePath(editor.document.uri, false);
-    const { start, end } = editor.selection;
-    // A selection ending at the start of a line doesn't include that line.
-    const last = end.character === 0 && end.line > start.line ? end.line : end.line + 1;
-    const text = editor.document.getText(editor.selection).replace(/\r?\n$/, '');
-    const one = last === start.line + 1;
-    const lines = one ? `${last}` : `${start.line + 1}-${last}`;
-    // A fence longer than any in the selection, so the code can't close it early.
-    const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
-    this.keep({
-      id: randomUUID(),
-      label: `${path}:${lines}`,
-      quote: `From ${path}, line${one ? '' : 's'} ${lines}:\n${fence}\n${text}\n${fence}`,
-    });
-  }
-
-  private async addFiles(files: vscode.Uri[]): Promise<void> {
-    for (const file of files) {
-      const name = file.path.slice(file.path.lastIndexOf('/') + 1);
-      const { type, size } = await vscode.workspace.fs.stat(file);
-      const limit = describeFile(name).type === 'image' ? MAX_IMAGE_BYTES : MAX_FILE_BYTES;
-      if (type & vscode.FileType.Directory) {
-        throw new Error(`${name} is a folder. Attach files one by one.`);
-      }
-      if (!size || size > limit) {
-        throw new Error(size ? `${name} is over T3's limit of ${limit / 1024 / 1024} MB.` : `${name} is empty.`);
-      }
-      if (!this.pending.some((p) => 'file' in p && p.file.toString() === file.toString())) {
-        this.keep({ id: randomUUID(), label: name, file });
-      }
-    }
-  }
-
-  /** Images pasted or dropped on the page. */
-  private addImages(sent: unknown): void {
-    const taken = this.pending.map((p) => p.label);
-    for (const { name, bytes } of pastedImages(sent, taken)) {
-      this.keep({ id: randomUUID(), label: name, image: bytes });
-    }
-  }
-
-  /** Images dragged from VS Code, which arrive as addresses of files. */
-  private async addDropped(sent: unknown): Promise<void> {
-    const files = listOf(sent, isString).map((address) => vscode.Uri.parse(address, true));
-    const isImageFile = (file: vscode.Uri) =>
-      ['file', 'vscode-remote'].includes(file.scheme) && describeFile(file.path).type === 'image';
-    if (!files.length || !files.every(isImageFile)) {
-      throw new Error('Only PNG, JPEG, GIF and WebP images can be dropped. Use ＋ File for other files.');
-    }
-    await this.addFiles(files);
-  }
-
-  private keep(item: Pending): void {
-    if (this.pending.length >= MAX_ATTACHMENTS) {
-      throw new Error(`A message can carry ${MAX_ATTACHMENTS} attachments at most.`);
-    }
-    this.pending.push(item);
-    this.draw();
   }
 
   /** The message to send: the typed text with its quotes, and the files uploaded. */
   private async compose(connection: LiveConnection, typed: string, selection?: ModelSelection) {
-    const going = [...this.pending];
-    const quotes = going.flatMap((p) => ('quote' in p ? [p.quote] : []));
-    const attachments: Attachment[] = [];
-    for (const item of going) {
-      if ('file' in item) {
-        attachments.push(await connection.upload(item.label, await vscode.workspace.fs.readFile(item.file)));
-      } else if ('image' in item) {
-        attachments.push(await connection.upload(item.label, item.image));
-      }
-    }
+    const { quotes, attachments, sent } = await this.attachments.upload(connection);
     const model = selection && this.models.find((m) => modelKey(m) === modelKey(selection));
-    const text = withPromptOptions([typed, ...quotes].filter(Boolean).join('\n\n'), model?.settings ?? [], selection?.options);
-    return { text, attachments, sent: () => (this.pending = this.pending.filter((p) => !going.includes(p))) };
+    const message = [typed, ...quotes].filter(Boolean).join('\n\n');
+    const text = withPromptOptions(message, model?.settings ?? [], selection?.options);
+    return { text, attachments, sent };
   }
 
   /** Removes the stored sign-in. The access itself is revoked in T3's settings. */
@@ -286,74 +189,96 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   /** Connects if a sign-in is stored; otherwise says what is missing. */
   private async open(): Promise<void> {
     // With the tab hidden, only a chat that has been used here before is worth watching.
-    const wanted =
-      this.showing || Boolean(vscode.workspace.workspaceFolders?.length && this.context.globalState.get(CONNECTED));
-    if (this.disposed || !wanted || this.opening) {
+    const isWanted =
+      this.isShowing || Boolean(vscode.workspace.workspaceFolders?.length && this.context.globalState.get(CONNECTED));
+    if (this.isDisposed || !isWanted || this.isOpening) {
       return;
     }
     clearTimeout(this.retry);
-    this.opening = true;
+    this.isOpening = true;
     try {
-      await this.server.attach();
-      const base = this.base();
-      if (!base) {
-        this.disconnect();
-        // T3 may be started elsewhere, so keep looking while the view is open.
-        this.later();
-        return this.become({ name: 'stopped' });
-      }
-      if (this.connection) {
-        return this.draw();
-      }
-      const stored = await this.context.secrets.get(await this.secretName(base));
-      const token = stored ? parseToken(stored) : undefined;
-      if (!token || token.expiresAt < Date.now()) {
-        return this.become({ name: 'connect' });
-      }
-      this.become({ name: 'connecting' });
-      const connection: LiveConnection = await LiveConnection.open(base, token.accessToken, () => this.lost(connection));
-      if (this.disposed) {
-        return connection.close();
-      }
-      void this.context.globalState.update(CONNECTED, true);
-      this.connection = connection;
-      this.shell = new ShellState();
-      connection.subscribe(
-        'orchestration.subscribeShell',
-        {},
-        (value) => {
-          this.shell.apply(value);
-          this.screen = { name: this.project() ? 'chat' : 'noProject' };
-          this.draw();
-          this.signal();
-        },
-        (error) => this.failed(error)
-      );
-      if (this.threadId && this.showing) {
-        this.follow(this.threadId);
-      }
-      connection.call('server.getConfig', {}).then(
-        (config) => {
-          this.models = modelsFrom(config);
-          this.draw();
-        },
-        // Reading and replying still work; only starting a thread needs the models.
-        (error: Error) => this.output.appendLine(`[skirnir] Chat: couldn't list models: ${error.message}`)
-      );
+      await this.connect();
     } catch (err) {
-      if (err instanceof SignInRequired) {
-        const base = this.base();
-        if (base) {
-          await this.context.secrets.delete(await this.secretName(base));
-        }
-        this.become({ name: 'connect' });
-      } else {
-        await this.server.detachIfGone();
-        this.failed(toError(err));
-        this.later();
-      }
+      await this.handleOpenFailure(err);
     } finally {
-      this.opening = false;
+      this.isOpening = false;
+    }
+  }
+
+  private async connect(): Promise<void> {
+    await this.server.attach();
+    const base = this.base();
+    if (!base) {
+      this.disconnect();
+      // T3 may be started elsewhere, so keep looking while the view is open.
+      this.later();
+      return this.become({ name: 'stopped' });
+    }
+    if (this.connection) {
+      return this.draw();
+    }
+    const token = await this.storedToken(base);
+    if (!token) {
+      return this.become({ name: 'connect' });
+    }
+    this.become({ name: 'connecting' });
+    const connection: LiveConnection = await LiveConnection.open(base, token.accessToken, () => this.lost(connection));
+    if (this.isDisposed) {
+      return connection.close();
+    }
+    void this.context.globalState.update(CONNECTED, true);
+    this.connection = connection;
+    this.watchThreads(connection);
+    if (this.threadId && this.isShowing) {
+      this.follow(this.threadId);
+    }
+    this.loadModels(connection);
+  }
+
+  /** The stored sign-in, unless it has expired. */
+  private async storedToken(base: string): Promise<Token | undefined> {
+    const stored = await this.context.secrets.get(await this.secretName(base));
+    const token = stored ? parseToken(stored) : undefined;
+    return token && token.expiresAt >= Date.now() ? token : undefined;
+  }
+
+  private watchThreads(connection: LiveConnection): void {
+    this.shell = new ShellState();
+    connection.subscribe(
+      'orchestration.subscribeShell',
+      {},
+      (value) => {
+        this.shell.apply(value);
+        this.screen = { name: this.project() ? 'chat' : 'noProject' };
+        this.draw();
+        this.signal();
+      },
+      (error) => this.failed(error)
+    );
+  }
+
+  private loadModels(connection: LiveConnection): void {
+    connection.call('server.getConfig', {}).then(
+      (config) => {
+        this.models = modelsFrom(config);
+        this.draw();
+      },
+      // Reading and replying still work; only starting a thread needs the models.
+      (error: Error) => this.output.appendLine(`[skirnir] Chat: couldn't list models: ${error.message}`)
+    );
+  }
+
+  private async handleOpenFailure(err: unknown): Promise<void> {
+    if (err instanceof SignInRequired) {
+      const base = this.base();
+      if (base) {
+        await this.context.secrets.delete(await this.secretName(base));
+      }
+      this.become({ name: 'connect' });
+    } else {
+      await this.server.detachIfGone();
+      this.failed(toError(err));
+      this.later();
     }
   }
 
@@ -371,7 +296,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
 
   private later(): void {
     clearTimeout(this.retry);
-    this.retry = setTimeout(() => void this.open(), this.showing ? RETRY_MS : HIDDEN_RETRY_MS);
+    this.retry = setTimeout(() => void this.open(), this.isShowing ? RETRY_MS : HIDDEN_RETRY_MS);
   }
 
   private disconnect(): void {
@@ -420,7 +345,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     await this.open();
   }
 
-  private project() {
+  private project(): ShellProject | undefined {
     const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     return folder ? [...this.shell.projects.values()].find((p) => samePath(p.workspaceRoot, folder)) : undefined;
   }
@@ -505,14 +430,13 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       case 'attachFile':
         return this.handleAttachFile();
       case 'attachSelection':
-        return this.addSelection();
+        return this.attachments.addSelection();
       case 'addImages':
-        return this.addImages(message.images);
+        return this.attachments.addImages(message.images);
       case 'addUris':
-        return this.addDropped(message.uris);
+        return this.attachments.addDropped(message.uris);
       case 'detach':
-        this.pending = this.pending.filter((p) => p.id !== message.itemId);
-        return this.draw();
+        return this.attachments.remove(message.itemId);
       case 'decide':
         return this.handleDecision(message);
       case 'answer':
@@ -531,7 +455,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   private async handleSend(message: PageMessage): Promise<void> {
     const threadId = this.threadId;
     const typed = message.text?.trim() ?? '';
-    if ((!typed && !this.pending.length) || !this.connection) {
+    if ((!typed && this.attachments.isEmpty) || !this.connection) {
       throw new Error('Not connected to T3, so nothing was sent.');
     }
     if (!threadId) {
@@ -573,7 +497,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
     });
     if (files) {
-      await this.addFiles(files);
+      await this.attachments.addFiles(files);
     }
   }
 
@@ -621,7 +545,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     }
     const modelSelection = selectionFor(chosen, options);
     await this.context.workspaceState.update(CHOICE, { ...modelSelection, access });
-    const first = typed.split('\n')[0] || this.pending[0]?.label || 'New thread';
+    const first = typed.split('\n')[0] || this.attachments.firstLabel || 'New thread';
     const { text, attachments, sent } = await this.compose(connection, typed, modelSelection);
     const threadId = randomUUID();
     await connection.call('orchestration.launchThread', {
@@ -653,8 +577,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     }
     const chosen = this.models.find((m) => modelKey(m) === model);
     const current = thread.modelSelection;
-    const sameModel = Boolean(current && modelKey(current) === model);
-    if (chosen && (!sameModel || options !== undefined)) {
+    const isSameModel = Boolean(current && modelKey(current) === model);
+    if (chosen && (!isSameModel || options !== undefined)) {
       const modelSelection = selectionFor(chosen, options);
       await this.connection.command({ type: 'thread.model-selection.set', threadId, modelSelection });
       const settings = (modelSelection.options ?? []).map((o) => `${o.id}=${o.value}`).join(' ');
@@ -664,51 +588,6 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       await this.connection.command({ type: 'thread.runtime-mode.set', threadId, runtimeMode: access });
       this.output.appendLine(`[skirnir] Chat: thread ${threadId} now has access ${access}.`);
     }
-  }
-
-  /** The open thread's model and access, with the other choices. */
-  private threadChoices(thread: ShellThread) {
-    const current = thread.modelSelection && modelKey(thread.modelSelection);
-    const models = this.models.map(modelChoice);
-    // A model T3 no longer offers is still what this thread has.
-    if (current && thread.modelSelection && !models.some((m) => m.value === current)) {
-      const { model, instanceId } = thread.modelSelection;
-      models.push({ value: current, label: model, group: instanceId, settings: [] });
-    }
-    const settings = this.models.find((m) => modelKey(m) === current)?.settings ?? [];
-    return {
-      models,
-      model: current,
-      values: optionValues(settings, thread.modelSelection?.options),
-      access: ACCESS,
-      chosenAccess: thread.runtimeMode,
-      locked: Boolean(thread.activeRunId || this.thread.activeRunId),
-    };
-  }
-
-  /** What the new thread pickers offer, and what they start on. */
-  private newThreadChoices() {
-    const project = this.project();
-    const last = this.context.workspaceState.get<Choice>(CHOICE);
-    const recent = project && this.shell.threadsOf(project.id)[0]?.modelSelection;
-    const known = (selection?: ModelSelection | null) =>
-      selection && this.models.find((m) => modelKey(m) === modelKey(selection));
-    const model =
-      known(last) ??
-      known(project?.defaultModelSelection) ??
-      known(recent) ??
-      this.models.find((m) => m.isDefault) ??
-      this.models[0];
-    // Settings are only carried over from a choice made for this same model.
-    const chosen = [last, project?.defaultModelSelection].find((s) => s && model && modelKey(s) === modelKey(model));
-    return {
-      models: this.models.map(modelChoice),
-      model: model && modelKey(model),
-      values: optionValues(model?.settings ?? [], chosen?.options),
-      access: ACCESS,
-      chosenAccess: last?.access ?? ACCESS[0].value,
-      locked: false,
-    };
   }
 
   private async threadPath(threadId: string): Promise<string> {
@@ -722,13 +601,15 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     return `/${environmentId}/${encodeURIComponent(threadId)}`;
   }
 
-  private picker(threads: ShellThread[]) {
+  private picker(threads: readonly ShellThread[]): Picker | undefined {
     if (!this.threadId) {
-      return this.newThreadChoices();
+      const project = this.project();
+      const recent = project && this.shell.threadsOf(project.id)[0]?.modelSelection;
+      return newThreadChoices(this.models, this.context.workspaceState.get<Choice>(CHOICE), project, recent);
     }
     // A thread just started may not be listed yet.
     const thread = threads.find((t) => t.id === this.threadId);
-    return thread && this.threadChoices(thread);
+    return thread && threadChoices(thread, this.models, Boolean(this.thread.activeRunId));
   }
 
   /** Sends the page what to show. Updates come in bursts, so they are gathered briefly. */
@@ -760,163 +641,18 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       threads: threads.map((t) => ({
         id: t.id,
         title: t.title,
-        needs: t.pendingRuntimeRequest !== null,
-        working: t.activeRunId !== null,
+        hasRequest: t.pendingRuntimeRequest !== null,
+        isWorking: t.activeRunId !== null,
       })),
       threadId: this.threadId,
       picker: this.picker(threads),
-      pending: this.pending.map(({ id, label }) => ({ id, label })),
-      loading: Boolean(this.threadId) && !this.thread.loaded,
-      working: Boolean(this.threadId && this.thread.activeRunId),
-      earlier: items.length > SHOWN_ITEMS,
-      items: items.slice(-SHOWN_ITEMS).map((item) => this.slim(item)),
+      pending: this.attachments.list,
+      isLoading: Boolean(this.threadId) && !this.thread.isLoaded,
+      isWorking: Boolean(this.threadId && this.thread.activeRunId),
+      hasEarlier: items.length > SHOWN_ITEMS,
+      items: items
+        .slice(-SHOWN_ITEMS)
+        .map((item) => itemForPage(item, Boolean(item.requestId && this.thread.isPending(item.requestId)))),
     };
   }
-
-  /** The parts of an item the page draws, cut to size. What is being approved is never cut. */
-  private slim(item: Item) {
-    const cut = (value: unknown) => {
-      if (value === undefined || value === null) {
-        return undefined;
-      }
-      const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
-      return text.length > SHOWN_CHARS ? `${text.slice(0, SHOWN_CHARS)}\n… (cut off; open in T3 for the rest)` : text;
-    };
-    return {
-      id: item.id,
-      type: item.type,
-      status: item.status,
-      title: item.title ?? undefined,
-      text: cut(item.text ?? item.markdown),
-      input: cut(item.input),
-      output: cut(item.output),
-      outputOmitted: item.outputOmitted,
-      note: cut(item.message),
-      fileName: item.fileName,
-      additions: item.additions,
-      deletions: item.deletions,
-      toolName: item.toolName ?? undefined,
-      steps: cut(item.steps),
-      questions: item.questions,
-      answers: item.questionAnswer?.answers,
-      requestId: item.requestId,
-      requestKind: item.requestKind,
-      prompt: item.prompt,
-      reason: item.reason,
-      files: item.attachments?.map((a) => a.name),
-      // T3 can go on listing a request as waiting after its run was stopped.
-      // A question the agent doesn't wait on can still be answered after its item is complete.
-      pending:
-        Boolean(item.requestId && this.thread.isPending(item.requestId)) &&
-        !(item.responseMode === 'message' ? ['cancelled', 'failed'] : ['completed', 'cancelled', 'failed']).includes(item.status),
-    };
-  }
-}
-
-interface PageMessage {
-  readonly type: string;
-  readonly threadId?: string;
-  readonly requestId?: string;
-  readonly itemId?: string;
-  readonly text?: string;
-  readonly decision?: string;
-  readonly model?: string;
-  readonly access?: string;
-  readonly answers?: unknown;
-  readonly options?: unknown;
-  readonly images?: unknown;
-  readonly uris?: unknown;
-}
-
-/** What the chat page sent, keeping only fields of the expected kind. */
-function pageMessage(value: unknown): PageMessage {
-  const message = record(value);
-  return {
-    type: textOf(message.type) ?? '',
-    threadId: textOf(message.threadId),
-    requestId: textOf(message.requestId),
-    itemId: textOf(message.itemId),
-    text: textOf(message.text),
-    decision: textOf(message.decision),
-    model: textOf(message.model),
-    access: textOf(message.access),
-    answers: message.answers,
-    options: message.options,
-    images: message.images,
-    uris: message.uris,
-  };
-}
-
-/** The page's answers to these questions: text, or a list for multiple choice. */
-function answersFor(questions: Question[], given: unknown): Record<string, string | string[]> {
-  const answers: Record<string, string | string[]> = {};
-  for (const question of questions) {
-    const value = record(given)[question.id];
-    const texts = (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string' && v.trim() !== '');
-    if (texts.length) {
-      answers[question.id] = question.multiSelect ? texts : texts[0];
-    } else if (question.required !== false) {
-      throw new Error(`Answer "${question.question}" first.`);
-    }
-  }
-  if (!questions.length) {
-    throw new Error('That question is no longer waiting for an answer.');
-  }
-  return answers;
-}
-
-/** A model as the page lists it, with the settings it offers. */
-function modelChoice(model: Model): { value: string; label: string; group: string; settings: OptionDescriptor[] } {
-  return { value: modelKey(model), label: model.name, group: model.provider, settings: model.settings };
-}
-
-/** The selection T3 stores: the model, with any settings the page chose for it. */
-function selectionFor(model: Model, values: unknown): ModelSelection & { options?: OptionValue[] } {
-  const options = optionList(model.settings, values);
-  return { instanceId: model.instanceId, model: model.model, ...(options.length ? { options } : {}) };
-}
-
-function modelKey(selection: ModelSelection): string {
-  return `${selection.instanceId}\n${selection.model}`;
-}
-
-function page(webview: vscode.Webview, media: vscode.Uri): string {
-  const nonce = randomBytes(16).toString('base64');
-  const file = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(media, name)).toString();
-  // No images, links or outside resources: what an agent writes can't make the page load anything.
-  const policy = `default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'`;
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="${policy}">
-<link rel="stylesheet" href="${file('chat.css')}">
-</head>
-<body>
-<header id="bar" hidden>
-  <select id="threads" aria-label="Thread"></select>
-  <button id="new" class="quiet" title="New thread">＋</button>
-  <button id="open" class="quiet" title="Open in T3">↗</button>
-</header>
-<main id="log" aria-live="polite"></main>
-<p id="problem" role="alert" hidden></p>
-<footer id="composer" hidden>
-  <div id="working" hidden>Working…</div>
-  <div id="chips" hidden></div>
-  <textarea id="input" rows="3"></textarea>
-  <div id="picker" class="row" hidden>
-    <select id="model" aria-label="Model"></select>
-    <select id="access" aria-label="Access" title="What the agent may do without asking"></select>
-  </div>
-  <div id="options" class="row" hidden></div>
-  <div class="row">
-    <button id="addFile" class="quiet" title="Attach files">＋ File</button>
-    <button id="addSelection" class="quiet" title="Attach the code selected in the editor">＋ Selection</button>
-    <button id="stop" class="quiet" hidden>Stop</button>
-    <button id="send">Send</button>
-  </div>
-</footer>
-<script nonce="${nonce}" src="${file('chat.js')}"></script>
-</body>
-</html>`;
 }

@@ -14,19 +14,19 @@ type Target = 'integrated' | 'external';
 export async function openT3(
   context: vscode.ExtensionContext,
   server: T3Server,
-  options: { external?: boolean; forcePair?: boolean; /** A page in T3 to go to. */ path?: string } = {}
+  options: { readonly isExternal?: boolean; readonly shouldForcePair?: boolean; /** A page in T3 to go to. */ readonly path?: string } = {}
 ): Promise<void> {
   const address = await server.start();
   const hasIntegrated = (await vscode.commands.getCommands(true)).includes(INTEGRATED_BROWSER);
-  const target: Target = options.external || !hasIntegrated ? 'external' : 'integrated';
+  const target: Target = options.isExternal || !hasIntegrated ? 'external' : 'integrated';
 
   // Each browser keeps its own login cookie, so remember them separately.
   const pairedKey = `paired:${target}:${address}`;
   let link = server.takePairingUrl();
-  if (!link && (options.forcePair || !context.globalState.get<boolean>(pairedKey))) {
+  if (!link && (options.shouldForcePair || !context.globalState.get<boolean>(pairedKey))) {
     // With skirnir.serverUrl the server may be on another machine, where pairCommand can't reach it.
     const configured = vscode.workspace.getConfiguration('skirnir').get<string>('serverUrl', '').trim();
-    if (options.forcePair || !configured) {
+    if (options.shouldForcePair || !configured) {
       link = await server.createPairingUrl();
     }
   }
@@ -49,7 +49,7 @@ export async function openT3(
     if (options.path) {
       // Let the login finish, then go to the page.
       await new Promise((resolve) => setTimeout(resolve, 2500));
-      await openT3(context, server, { external: options.external, path: options.path });
+      await openT3(context, server, { isExternal: options.isExternal, path: options.path });
     }
   }
 }

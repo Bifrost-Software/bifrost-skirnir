@@ -1,0 +1,44 @@
+// The HTML of the chat tab. What it does is in media/chat.js.
+import * as vscode from 'vscode';
+import { randomBytes } from 'crypto';
+
+export function chatPage(webview: vscode.Webview, media: vscode.Uri): string {
+  const nonce = randomBytes(16).toString('base64');
+  const file = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(media, name)).toString();
+  // No images, links or outside resources: what an agent writes can't make the page load anything.
+  const policy = `default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'`;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="${policy}">
+<link rel="stylesheet" href="${file('chat.css')}">
+</head>
+<body>
+<header id="bar" hidden>
+  <select id="threads" aria-label="Thread"></select>
+  <button id="new" class="quiet" title="New thread">＋</button>
+  <button id="open" class="quiet" title="Open in T3">↗</button>
+</header>
+<main id="log" aria-live="polite"></main>
+<p id="problem" role="alert" hidden></p>
+<footer id="composer" hidden>
+  <div id="working" hidden>Working…</div>
+  <div id="chips" hidden></div>
+  <textarea id="input" rows="3"></textarea>
+  <div id="picker" class="row" hidden>
+    <select id="model" aria-label="Model"></select>
+    <select id="access" aria-label="Access" title="What the agent may do without asking"></select>
+  </div>
+  <div id="options" class="row" hidden></div>
+  <div class="row">
+    <button id="addFile" class="quiet" title="Attach files">＋ File</button>
+    <button id="addSelection" class="quiet" title="Attach the code selected in the editor">＋ Selection</button>
+    <button id="stop" class="quiet" hidden>Stop</button>
+    <button id="send">Send</button>
+  </div>
+</footer>
+<script nonce="${nonce}" src="${file('chat.js')}"></script>
+</body>
+</html>`;
+}

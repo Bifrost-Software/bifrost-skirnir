@@ -1,7 +1,7 @@
 // A small client for T3's MCP interface (docs/user/outside-agents.md in the T3 repository).
 // No VS Code imports, so it can be run and tested with plain Node.
 import { createHash, randomBytes } from 'crypto';
-import { createServer, request as httpRequest } from 'http';
+import { createServer, request as httpRequest, ServerResponse } from 'http';
 import { request as httpsRequest } from 'https';
 import { Guard, parseJson, record, text as textOf } from './guards';
 
@@ -9,8 +9,8 @@ const PROTOCOL = '2025-06-18';
 const SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;
 
 export interface Token {
-  accessToken: string;
-  expiresAt: number;
+  readonly accessToken: string;
+  readonly expiresAt: number;
 }
 
 /** A sign-in as it was stored, or undefined when it isn't one. */
@@ -26,6 +26,91 @@ export class SignInRequired extends Error {
   }
 }
 
+type Answer = { readonly code: string; readonly issuer?: string } | { readonly error: string };
+
+interface Callback {
+  /** This machine's address for the answer, such as "http://127.0.0.1:50000/callback". */
+  readonly address: string;
+  readonly answered: Promise<Answer>;
+  readonly close: () => void;
+}
+
+/** Listens on this machine for the browser to come back with the answer to this sign-in. */
+async function listenForAnswer(state: string, signal?: AbortSignal): Promise<Callback> {
+  let settle: (result: Answer) => void;
+  const answered = new Promise<Answer>((resolve) => (settle = resolve));
+  const listener = createServer((request, response) => {
+    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
+    // Only the answer to our own request counts.
+    if (url.pathname !== '/callback' || url.searchParams.get('state') !== state) {
+      response.writeHead(404).end();
+      return;
+    }
+    settle(answerIn(url, response));
+  });
+  await new Promise<void>((resolve, reject) => {
+    listener.once('error', reject);
+    listener.listen(0, '127.0.0.1', resolve);
+  });
+
+  const timer = setTimeout(() => settle({ error: 'timed out waiting for approval' }), SIGN_IN_TIMEOUT_MS);
+  signal?.addEventListener('abort', () => settle({ error: 'cancelled' }));
+  const close = (): void => {
+    clearTimeout(timer);
+    listener.close();
+    listener.closeAllConnections();
+  };
+  const bound = listener.address();
+  if (!bound || typeof bound === 'string') {
+    close();
+    throw new Error("Sign-in couldn't open a port on this machine.");
+  }
+  return { address: `http://127.0.0.1:${bound.port}/callback`, answered, close };
+}
+
+/** Reads the browser's answer and tells it what happened. */
+function answerIn(url: URL, response: ServerResponse): Answer {
+  const code = url.searchParams.get('code');
+  response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
+  response.end(code ? 'Signed in. You can close this tab and go back to VS Code.' : 'Sign-in was not approved.');
+  return code
+    ? { code, issuer: url.searchParams.get('iss') ?? undefined }
+    : { error: url.searchParams.get('error') ?? 'no code returned' };
+}
+
+/** Registers the extension with T3 and returns the client id it gives. */
+async function registerClient(base: string, redirect: string): Promise<string> {
+  const registration = await fetch(new URL('/oauth/mcp/register', base), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      client_name: 'Skírnir for VS Code',
+      redirect_uris: [redirect],
+      token_endpoint_auth_method: 'none',
+    }),
+  });
+  if (!registration.ok) {
+    throw new Error(`T3 refused to register the extension (HTTP ${registration.status}).`);
+  }
+  const clientId = textOf(record(await registration.json()).client_id);
+  if (!clientId) {
+    throw new Error("T3 didn't register the extension.");
+  }
+  return clientId;
+}
+
+/** The token in T3's reply to the code exchange. */
+function tokenFrom({ status, body }: { readonly status: number; readonly body: string }): Token {
+  const token = record(parseJson(body));
+  const accessToken = textOf(token.access_token);
+  if (status !== 200 || !accessToken) {
+    const reason = textOf(token.error_description) ?? textOf(token.error);
+    throw new Error(`T3 didn't issue a token (HTTP ${status})${reason ? `: ${reason}` : '.'}`);
+  }
+  const seconds = typeof token.expires_in === 'number' ? token.expires_in : 3600;
+  return { accessToken, expiresAt: Date.now() + seconds * 1000 };
+}
+
 /**
  * OAuth sign-in with PKCE: register as a client, let the person approve in a browser,
  * and receive the code on a temporary listener on this machine.
@@ -39,55 +124,10 @@ export async function signIn(
 ): Promise<Token> {
   const state = randomBytes(16).toString('base64url');
   const verifier = randomBytes(32).toString('base64url');
-
-  type Answer = { code: string; issuer?: string } | { error: string };
-  let settle: (result: Answer) => void;
-  const answered = new Promise<Answer>((resolve) => (settle = resolve));
-  const listener = createServer((request, response) => {
-    const url = new URL(request.url ?? '/', 'http://127.0.0.1');
-    // Only the answer to our own request counts.
-    if (url.pathname !== '/callback' || url.searchParams.get('state') !== state) {
-      response.writeHead(404).end();
-      return;
-    }
-    const code = url.searchParams.get('code');
-    response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
-    response.end(code ? 'Signed in. You can close this tab and go back to VS Code.' : 'Sign-in was not approved.');
-    settle(
-      code
-        ? { code, issuer: url.searchParams.get('iss') ?? undefined }
-        : { error: url.searchParams.get('error') ?? 'no code returned' }
-    );
-  });
-  await new Promise<void>((resolve, reject) => {
-    listener.once('error', reject);
-    listener.listen(0, '127.0.0.1', resolve);
-  });
-
-  const timer = setTimeout(() => settle({ error: 'timed out waiting for approval' }), SIGN_IN_TIMEOUT_MS);
-  signal?.addEventListener('abort', () => settle({ error: 'cancelled' }));
+  const callback = await listenForAnswer(state, signal);
   try {
-    const bound = listener.address();
-    if (!bound || typeof bound === 'string') {
-      throw new Error("Sign-in couldn't open a port on this machine.");
-    }
-    const redirect = await mapRedirect(`http://127.0.0.1:${bound.port}/callback`);
-    const registration = await fetch(new URL('/oauth/mcp/register', base), {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        client_name: 'Skírnir for VS Code',
-        redirect_uris: [redirect],
-        token_endpoint_auth_method: 'none',
-      }),
-    });
-    if (!registration.ok) {
-      throw new Error(`T3 refused to register the extension (HTTP ${registration.status}).`);
-    }
-    const clientId = textOf(record(await registration.json()).client_id);
-    if (!clientId) {
-      throw new Error("T3 didn't register the extension.");
-    }
+    const redirect = await mapRedirect(callback.address);
+    const clientId = await registerClient(base, redirect);
 
     const authorize = new URL('/oauth/mcp/authorize', base);
     authorize.search = new URLSearchParams({
@@ -100,33 +140,20 @@ export async function signIn(
     }).toString();
     await open(authorize.toString());
 
-    const answer = await answered;
+    const answer = await callback.answered;
     if ('error' in answer) {
       throw new Error(`Sign-in didn't complete: ${answer.error}.`);
     }
-    const exchange = await postForm(
-      new URL('/oauth/mcp/token', base),
-      new URLSearchParams({
-        grant_type: 'authorization_code',
-        code: answer.code,
-        redirect_uri: redirect,
-        client_id: clientId,
-        code_verifier: verifier,
-      }),
-      answer.issuer
-    );
-    const token = record(parseJson(exchange.body));
-    const accessToken = textOf(token.access_token);
-    if (exchange.status !== 200 || !accessToken) {
-      const reason = textOf(token.error_description) ?? textOf(token.error);
-      throw new Error(`T3 didn't issue a token (HTTP ${exchange.status})${reason ? `: ${reason}` : '.'}`);
-    }
-    const seconds = typeof token.expires_in === 'number' ? token.expires_in : 3600;
-    return { accessToken, expiresAt: Date.now() + seconds * 1000 };
+    const form = new URLSearchParams({
+      grant_type: 'authorization_code',
+      code: answer.code,
+      redirect_uri: redirect,
+      client_id: clientId,
+      code_verifier: verifier,
+    });
+    return tokenFrom(await postForm(new URL('/oauth/mcp/token', base), form, answer.issuer));
   } finally {
-    clearTimeout(timer);
-    listener.close();
-    listener.closeAllConnections();
+    callback.close();
   }
 }
 
@@ -217,7 +244,7 @@ export class McpClient {
     return this.session;
   }
 
-  private async request(method: string, params: unknown, session?: string, notification = false): Promise<Response> {
+  private async request(method: string, params: unknown, session?: string, isNotification = false): Promise<Response> {
     const response = await fetch(new URL('/mcp', this.base), {
       method: 'POST',
       headers: {
@@ -226,7 +253,7 @@ export class McpClient {
         authorization: `Bearer ${this.token}`,
         ...(session ? { 'mcp-session-id': session, 'mcp-protocol-version': PROTOCOL } : {}),
       },
-      body: JSON.stringify({ jsonrpc: '2.0', ...(notification ? {} : { id: ++this.nextId }), method, params }),
+      body: JSON.stringify({ jsonrpc: '2.0', ...(isNotification ? {} : { id: ++this.nextId }), method, params }),
       signal: AbortSignal.timeout(30_000),
     });
     if (response.status === 401) {

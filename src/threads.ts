@@ -1,126 +1,32 @@
 // The activity bar view: this folder's T3 threads, built on T3's MCP interface.
 // Approving what an agent wants to do isn't possible over MCP, so that stays in T3's own page.
 import * as vscode from 'vscode';
-import { hasStrings, isArrayOf, isRecord, isString, record, text as textOf, toError } from './guards';
+import { record, text as textOf, toError } from './guards';
 import { McpClient, parseToken, signIn, SignInRequired } from './mcp';
 import { openT3 } from './browser';
 import { T3Server } from './server';
+import {
+  ACTIVE,
+  canBeWaiting,
+  describe,
+  isCapabilities,
+  isProjectPage,
+  isQuestionList,
+  isRequestList,
+  isThreadDetail,
+  isThreadList,
+  ModelSelection,
+  openQuestions,
+  Project,
+  ProjectPage,
+  Thread,
+} from './threadData';
+import { ask, treeItem } from './threadUi';
+
+export type { Thread } from './threadData';
 
 const REFRESH_MS = 5000;
 const SCHEME = 't3thread';
-
-type Status =
-  | 'idle'
-  | 'preparing'
-  | 'queued'
-  | 'starting'
-  | 'running'
-  | 'waiting'
-  | 'completed'
-  | 'interrupted'
-  | 'failed'
-  | 'cancelled'
-  | 'rolled_back';
-
-const ACTIVE: Status[] = ['preparing', 'queued', 'starting', 'running', 'waiting'];
-
-export interface Thread {
-  threadId: string;
-  title: string;
-  status: Status;
-  model: string;
-  link: string;
-  updatedAt: string;
-  /** What the agent is waiting for, if anything. */
-  needs?: 'answer' | 'approval';
-}
-
-interface Project {
-  id: string;
-  workspaceRoot: string;
-  defaultModelSelection: ModelSelection | null;
-}
-
-interface ModelSelection {
-  instanceId: string;
-  model: string;
-}
-
-interface Question {
-  id: string;
-  header: string;
-  question: string;
-  options: { label: string; description: string; value?: string }[];
-  multiSelect?: boolean;
-  allowCustomAnswer?: boolean;
-}
-
-interface ThreadDetail {
-  thread: Thread & { pendingRequestCount: number };
-  items: { position: number; type: string; text?: string; textTruncated?: boolean }[];
-  earlierPosition?: number | null;
-}
-
-interface ProjectPage {
-  projects: Project[];
-  nextCursor?: unknown;
-}
-
-interface Capabilities {
-  providers: { providerInstanceId: string; displayName: string; models: { id: string; label?: string }[] }[];
-}
-
-function isThread(value: unknown): value is Thread {
-  return hasStrings(value, 'threadId', 'title', 'status', 'model', 'updatedAt');
-}
-
-function isThreadList(value: unknown): value is { threads: Thread[] } {
-  return isRecord(value) && isArrayOf(value.threads, isThread);
-}
-
-function isRequestList(value: unknown): value is { requestIds: string[] } {
-  return isRecord(value) && isArrayOf(value.requestIds, isString);
-}
-
-function isOption(value: unknown): value is Question['options'][number] {
-  return hasStrings(value, 'label');
-}
-
-function isQuestion(value: unknown): value is Question {
-  return isRecord(value) && hasStrings(value, 'id', 'question') && isArrayOf(value.options, isOption);
-}
-
-function isQuestionList(value: unknown): value is { questions: Question[] } {
-  return isRecord(value) && isArrayOf(value.questions, isQuestion);
-}
-
-function isEntry(value: unknown): value is ThreadDetail['items'][number] {
-  return isRecord(value) && typeof value.type === 'string' && typeof value.position === 'number';
-}
-
-function isThreadDetail(value: unknown): value is ThreadDetail {
-  return isRecord(value) && isThread(value.thread) && isArrayOf(value.items, isEntry);
-}
-
-function isProject(value: unknown): value is Project {
-  return hasStrings(value, 'id', 'workspaceRoot');
-}
-
-function isProjectPage(value: unknown): value is ProjectPage {
-  return isRecord(value) && isArrayOf(value.projects, isProject);
-}
-
-function isModel(value: unknown): value is { id: string } {
-  return hasStrings(value, 'id');
-}
-
-function isProvider(value: unknown): value is Capabilities['providers'][number] {
-  return isRecord(value) && hasStrings(value, 'providerInstanceId') && isArrayOf(value.models, isModel);
-}
-
-function isCapabilities(value: unknown): value is Capabilities {
-  return isRecord(value) && isArrayOf(value.providers, isProvider);
-}
 
 export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.TextDocumentContentProvider, vscode.Disposable {
   private readonly view: vscode.TreeView<Thread>;
@@ -130,7 +36,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   readonly onDidChange = this.documentChanged.event;
   private readonly disposables: vscode.Disposable[] = [];
 
-  private threads: Thread[] = [];
+  private threads: readonly Thread[] = [];
   private client?: McpClient;
   private lastNote?: string;
   private clientToken?: string;
@@ -166,20 +72,11 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   }
 
   getChildren(parent?: Thread): Thread[] {
-    return parent ? [] : this.threads;
+    return parent ? [] : [...this.threads];
   }
 
   getTreeItem(thread: Thread): vscode.TreeItem {
-    // What a thread needs goes first: a long title pushes the description out of a narrow view.
-    const item = new vscode.TreeItem(thread.needs ? `Needs ${thread.needs}: ${thread.title}` : thread.title);
-    item.id = thread.threadId;
-    const state = thread.needs ? `needs your ${thread.needs}` : thread.status.replace('_', ' ');
-    item.description = thread.needs ? age(thread.updatedAt) : `${state} · ${age(thread.updatedAt)}`;
-    item.tooltip = `${thread.title}\n${state}\n${thread.model}`;
-    item.iconPath = icon(thread);
-    item.contextValue = ['thread', ACTIVE.includes(thread.status) ? 'active' : '', thread.needs ?? ''].join(' ');
-    item.command = { command: 'skirnir.showThread', title: 'Show Messages', arguments: [thread] };
-    return item;
+    return treeItem(thread);
   }
 
   /** Reloads the list and updates what the view says when there is nothing to show. */
@@ -198,55 +95,69 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
       if (!client) {
         return;
       }
-      this.project = await this.findProject(client);
-      // Only once someone is looking: a window where Skírnir goes unused adds nothing to T3.
-      const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-      if (!this.project && folder && this.view.visible && this.addedFolder !== folder) {
-        this.addedFolder = folder;
-        await this.server.addWorkspaceProject();
-        this.project = await this.findProject(client);
-      }
+      this.project = await this.findOrAddProject(client);
       if (!this.project) {
         this.show('noProject');
         return;
       }
-      const { threads } = await client.read('t3_thread_list', isThreadList, {
-        projectId: this.project.id,
-        limit: 30,
-      });
-      // The list doesn't say what is waiting for the person, so look closer.
-      await Promise.all(
-        threads.map(async (t) => {
-          if (ACTIVE.includes(t.status)) {
-            t.needs = await this.needs(client, t.threadId);
-          } else if (canBeWaiting(t.status)) {
-            t.needs = await this.openQuestion(client, t);
-          }
-        })
-      );
-      this.threads = threads;
-      this.show(threads.length ? 'ready' : 'empty');
-      const waiting = threads.filter((t) => t.needs).length;
-      this.view.badge = waiting ? { value: waiting, tooltip: `${waiting} T3 thread(s) waiting for you` } : undefined;
-      for (const document of vscode.workspace.textDocuments) {
-        if (document.uri.scheme === SCHEME) {
-          this.documentChanged.fire(document.uri);
-        }
-      }
+      this.showThreads(await this.loadThreads(client, this.project.id));
     } catch (err) {
-      if (err instanceof SignInRequired) {
-        this.note('T3 rejected the stored sign-in (HTTP 401), so it is removed.');
-        await this.forgetToken();
-        this.show('signedOut');
-        return;
-      }
-      if (await this.server.detachIfGone()) {
-        this.show('stopped');
-        return;
-      }
-      this.output.appendLine(`[skirnir] Couldn't load threads: ${toError(err).message}`);
-      this.show('unreachable');
+      await this.handleLoadError(err);
     }
+  }
+
+  /** This folder's project, added to T3 first if need be. */
+  private async findOrAddProject(client: McpClient): Promise<Project | undefined> {
+    const found = await this.findProject(client);
+    // Only once someone is looking: a window where Skírnir goes unused adds nothing to T3.
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    if (found || !folder || !this.view.visible || this.addedFolder === folder) {
+      return found;
+    }
+    this.addedFolder = folder;
+    await this.server.addWorkspaceProject();
+    return this.findProject(client);
+  }
+
+  /** The project's threads, each with what it is waiting for. */
+  private async loadThreads(client: McpClient, projectId: string): Promise<Thread[]> {
+    const { threads } = await client.read('t3_thread_list', isThreadList, { projectId, limit: 30 });
+    // The list doesn't say what is waiting for the person, so look closer.
+    return Promise.all(
+      threads.map(async (thread) => {
+        if (ACTIVE.includes(thread.status)) {
+          return { ...thread, needs: await this.needs(client, thread.threadId) };
+        }
+        return canBeWaiting(thread.status) ? { ...thread, needs: await this.openQuestion(client, thread) } : thread;
+      })
+    );
+  }
+
+  private showThreads(threads: readonly Thread[]): void {
+    this.threads = threads;
+    this.show(threads.length ? 'ready' : 'empty');
+    const waiting = threads.filter((t) => t.needs).length;
+    this.view.badge = waiting ? { value: waiting, tooltip: `${waiting} T3 thread(s) waiting for you` } : undefined;
+    for (const document of vscode.workspace.textDocuments) {
+      if (document.uri.scheme === SCHEME) {
+        this.documentChanged.fire(document.uri);
+      }
+    }
+  }
+
+  private async handleLoadError(err: unknown): Promise<void> {
+    if (err instanceof SignInRequired) {
+      this.note('T3 rejected the stored sign-in (HTTP 401), so it is removed.');
+      await this.forgetToken();
+      this.show('signedOut');
+      return;
+    }
+    if (await this.server.detachIfGone()) {
+      this.show('stopped');
+      return;
+    }
+    this.output.appendLine(`[skirnir] Couldn't load threads: ${toError(err).message}`);
+    this.show('unreachable');
   }
 
   private show(state: 'stopped' | 'signedOut' | 'noProject' | 'empty' | 'ready' | 'unreachable'): void {
@@ -389,13 +300,14 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   /** Starts a thread about the selected code, or about a file picked in the explorer. */
   async sendToThread(uri?: vscode.Uri): Promise<void> {
     const editor = vscode.window.activeTextEditor;
-    const selection = editor && !editor.selection.isEmpty && (!uri || uri.toString() === editor.document.uri.toString());
+    const hasSelection =
+      editor && !editor.selection.isEmpty && (!uri || uri.toString() === editor.document.uri.toString());
     const target = uri ?? editor?.document.uri;
     if (!target) {
       throw new Error('Open a file or select some code first.');
     }
     const path = vscode.workspace.asRelativePath(target, false);
-    if (!selection) {
+    if (!hasSelection) {
       return this.newThread(`File: ${path}`);
     }
     const { start, end } = editor.selection;
@@ -604,47 +516,6 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   }
 }
 
-/** Whether a question can still be open: not after a run was stopped or failed. */
-function canBeWaiting(status: Status): boolean {
-  return ACTIVE.includes(status) || status === 'completed' || status === 'idle';
-}
-
-async function openQuestions(client: McpClient, threadId: string): Promise<Question[]> {
-  const { requestIds } = await client.read('t3_pending_request', isRequestList, { action: 'list', threadId });
-  const requests = await Promise.all(
-    requestIds.map((requestId) =>
-      client.read('t3_pending_request', isQuestionList, { action: 'read', threadId, requestId })
-    )
-  );
-  return requests.flatMap((request) => request.questions);
-}
-
-/** One open question as Markdown. */
-function describe(question: Question): string {
-  const options = question.options.map((o) =>
-    o.description && o.description !== o.label ? `- ${o.label}: ${o.description}` : `- ${o.label}`
-  );
-  return [`## Waiting for your answer`, question.question, options.join('\n')].filter(Boolean).join('\n\n');
-}
-
-async function ask(question: Question): Promise<string | string[] | undefined> {
-  const title = question.header;
-  const options = question.options.map((o) => ({ label: o.label, detail: o.description, value: o.value ?? o.label }));
-  const type = () => vscode.window.showInputBox({ title, prompt: question.question, ignoreFocusOut: true });
-  if (!options.length) {
-    return type();
-  }
-  const other: { label: string; detail?: string; value?: string } = { label: 'Type another answer…', detail: '' };
-  const items = question.allowCustomAnswer ? [...options, other] : options;
-  const settings = { title, placeHolder: question.question, ignoreFocusOut: true };
-  if (question.multiSelect) {
-    const picked = await vscode.window.showQuickPick(options, { ...settings, canPickMany: true });
-    return picked?.map((p) => p.value);
-  }
-  const picked = await vscode.window.showQuickPick(items, settings);
-  return picked && (picked.value ?? type());
-}
-
 /**
  * Where a server's sign-in is kept. A server on this machine can come back on another port, so it
  * is known by its T3 environment instead. A server elsewhere stays tied to its address.
@@ -672,36 +543,4 @@ export function samePath(a: string, b: string): boolean {
     return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed;
   };
   return normal(a) === normal(b);
-}
-
-function age(iso: string): string {
-  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
-  if (minutes < 1) {
-    return 'now';
-  }
-  if (minutes < 60) {
-    return `${minutes}m`;
-  }
-  const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.round(hours / 24)}d`;
-}
-
-function icon(thread: Thread): vscode.ThemeIcon {
-  if (thread.needs) {
-    return new vscode.ThemeIcon('bell-dot', new vscode.ThemeColor('list.warningForeground'));
-  }
-  switch (thread.status) {
-    case 'completed':
-      return new vscode.ThemeIcon('pass');
-    case 'failed':
-      return new vscode.ThemeIcon('error', new vscode.ThemeColor('list.errorForeground'));
-    case 'interrupted':
-    case 'cancelled':
-    case 'rolled_back':
-      return new vscode.ThemeIcon('circle-slash');
-    case 'idle':
-      return new vscode.ThemeIcon('circle-outline');
-    default:
-      return new vscode.ThemeIcon('loading~spin');
-  }
 }

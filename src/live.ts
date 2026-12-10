@@ -51,11 +51,11 @@ export async function exchangePairing(base: string, credential: string, label: s
 }
 
 export interface Attachment {
-  type: 'image' | 'file';
-  id: string;
-  name: string;
-  mimeType: string;
-  sizeBytes: number;
+  readonly type: 'image' | 'file';
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
 }
 
 /** Whether T3 treats a file as an image, and the type to declare for it. */
@@ -78,7 +78,7 @@ export class LiveConnection {
   private readonly waiting = new Map<string, Waiting>();
   private nextId = 0;
   private readonly ping: NodeJS.Timeout;
-  private closed = false;
+  private isClosed = false;
 
   private constructor(
     private readonly socket: WebSocket,
@@ -87,7 +87,7 @@ export class LiveConnection {
   ) {
     socket.onmessage = (event) => this.receive(String(event.data));
     socket.onclose = () => {
-      this.closed = true;
+      this.isClosed = true;
       clearInterval(this.ping);
       // Streams end quietly with the socket; onClose covers them. A pending request failed.
       for (const call of this.waiting.values()) {
@@ -192,7 +192,7 @@ export class LiveConnection {
 
   private request(tag: string, payload: object, waiting: Waiting): string {
     const id = String(++this.nextId);
-    if (this.closed) {
+    if (this.isClosed) {
       waiting.reject(new Error('The connection to T3 closed.'));
       return id;
     }
@@ -240,36 +240,36 @@ function failure(cause: unknown): string {
 }
 
 export interface ModelSelection {
-  instanceId: string;
-  model: string;
-  options?: OptionValue[];
+  readonly instanceId: string;
+  readonly model: string;
+  readonly options?: readonly OptionValue[];
 }
 
 export interface OptionValue {
-  id: string;
-  value: string | boolean;
+  readonly id: string;
+  readonly value: string | boolean;
 }
 
 /** A setting a model offers, such as reasoning effort or fast mode. */
 export interface OptionDescriptor {
-  id: string;
-  label: string;
-  type: 'select' | 'boolean';
-  options?: { id: string; label: string; isDefault?: boolean }[];
-  currentValue?: string | boolean;
+  readonly id: string;
+  readonly label: string;
+  readonly type: 'select' | 'boolean';
+  readonly options?: readonly { id: string; label: string; isDefault?: boolean }[];
+  readonly currentValue?: string | boolean;
   /** Values the agent only hears about when the message says so. */
-  promptInjectedValues?: string[];
+  readonly promptInjectedValues?: readonly string[];
 }
 
 export interface Model extends ModelSelection {
-  name: string;
-  provider: string;
-  isDefault: boolean;
-  settings: OptionDescriptor[];
+  readonly name: string;
+  readonly provider: string;
+  readonly isDefault: boolean;
+  readonly settings: readonly OptionDescriptor[];
 }
 
 /** Each setting's value for a selection: chosen, else the model's default. '' means unset. */
-export function optionValues(settings: OptionDescriptor[], chosen?: OptionValue[]): Record<string, string | boolean> {
+export function optionValues(settings: readonly OptionDescriptor[], chosen?: readonly OptionValue[]): Record<string, string | boolean> {
   return Object.fromEntries(
     settings.map((setting) => {
       const value = chosen?.find((o) => o.id === setting.id)?.value;
@@ -282,7 +282,7 @@ export function optionValues(settings: OptionDescriptor[], chosen?: OptionValue[
 }
 
 /** The values that fit these settings, as T3 wants them. Anything else is dropped. */
-export function optionList(settings: OptionDescriptor[], values: unknown): OptionValue[] {
+export function optionList(settings: readonly OptionDescriptor[], values: unknown): OptionValue[] {
   const given = record(values);
   return settings.flatMap(({ id, type, options }): OptionValue[] => {
     const value = given[id];
@@ -294,11 +294,11 @@ export function optionList(settings: OptionDescriptor[], values: unknown): Optio
 }
 
 /** The message text, with the word some options need in it. */
-export function withPromptOptions(text: string, settings: OptionDescriptor[], chosen?: OptionValue[]): string {
-  const asked = settings.some((s) =>
+export function withPromptOptions(text: string, settings: readonly OptionDescriptor[], chosen?: readonly OptionValue[]): string {
+  const isAsked = settings.some((s) =>
     chosen?.some((o) => o.id === s.id && o.value === 'ultrathink' && s.promptInjectedValues?.includes('ultrathink'))
   );
-  return asked && !/^ultrathink:/i.test(text) ? `Ultrathink:\n${text}` : text;
+  return isAsked && !/^ultrathink:/i.test(text) ? `Ultrathink:\n${text}` : text;
 }
 
 /** How much a thread may do without asking, in T3's words. The first is the most cautious. */
@@ -357,23 +357,23 @@ function isOptionDescriptor(value: unknown): value is OptionDescriptor {
 }
 
 export interface ShellThread {
-  modelSelection?: ModelSelection;
-  runtimeMode?: string;
-  id: string;
-  projectId: string;
-  title: string;
-  updatedAt: string;
-  archivedAt: string | null;
-  deletedAt?: string | null;
-  lineage?: { relationshipToParent: string | null };
-  activeRunId: string | null;
-  pendingRuntimeRequest: { kind: string; createdAt: string } | null;
+  readonly modelSelection?: ModelSelection;
+  readonly runtimeMode?: string;
+  readonly id: string;
+  readonly projectId: string;
+  readonly title: string;
+  readonly updatedAt: string;
+  readonly archivedAt: string | null;
+  readonly deletedAt?: string | null;
+  readonly lineage?: { relationshipToParent: string | null };
+  readonly activeRunId: string | null;
+  readonly pendingRuntimeRequest: { kind: string; createdAt: string } | null;
 }
 
 export interface ShellProject {
-  id: string;
-  workspaceRoot: string;
-  defaultModelSelection?: ModelSelection | null;
+  readonly id: string;
+  readonly workspaceRoot: string;
+  readonly defaultModelSelection?: ModelSelection | null;
 }
 
 function isShellThread(value: unknown): value is ShellThread {
@@ -426,53 +426,53 @@ export class ShellState {
 }
 
 export interface Item {
-  id: string;
-  type: string;
-  ordinal: number;
-  status: string;
-  runId: string | null;
-  title?: string | null;
-  text?: string;
+  readonly id: string;
+  readonly type: string;
+  readonly ordinal: number;
+  readonly status: string;
+  readonly runId: string | null;
+  readonly title?: string | null;
+  readonly text?: string;
   /** command_execution: the command. dynamic_tool: its arguments. */
-  input?: unknown;
-  output?: unknown;
+  readonly input?: unknown;
+  readonly output?: unknown;
   /** T3 leaves output out of the stream; ask for the item to get it. */
-  outputOmitted?: boolean;
-  fileName?: string;
-  additions?: number;
-  deletions?: number;
-  message?: string;
-  toolName?: string | null;
-  markdown?: string;
-  steps?: unknown[];
-  requestId?: string;
-  requestKind?: string;
-  prompt?: string;
-  reason?: string;
-  questions?: Question[];
+  readonly outputOmitted?: boolean;
+  readonly fileName?: string;
+  readonly additions?: number;
+  readonly deletions?: number;
+  readonly message?: string;
+  readonly toolName?: string | null;
+  readonly markdown?: string;
+  readonly steps?: readonly unknown[];
+  readonly requestId?: string;
+  readonly requestKind?: string;
+  readonly prompt?: string;
+  readonly reason?: string;
+  readonly questions?: readonly Question[];
   /** Set once a question is answered, keyed by question id. */
-  questionAnswer?: { answers: Record<string, unknown> };
+  readonly questionAnswer?: { answers: Record<string, unknown> };
   /** 'message' when the agent keeps working while its question waits. */
-  responseMode?: string;
-  attachments?: { name: string }[];
+  readonly responseMode?: string;
+  readonly attachments?: readonly { name: string }[];
 }
 
 export interface Question {
-  id: string;
-  header?: string;
-  question: string;
-  options?: { label: string; description?: string; value?: string }[];
-  multiSelect?: boolean;
+  readonly id: string;
+  readonly header?: string;
+  readonly question: string;
+  readonly options?: readonly { label: string; description?: string; value?: string }[];
+  readonly multiSelect?: boolean;
   /** Free text is allowed unless this is false. */
-  allowCustomAnswer?: boolean;
-  initialAnswer?: string;
-  required?: boolean;
+  readonly allowCustomAnswer?: boolean;
+  readonly initialAnswer?: string;
+  readonly required?: boolean;
 }
 
 interface Run {
-  id: string;
-  ordinal: number;
-  status: string;
+  readonly id: string;
+  readonly ordinal: number;
+  readonly status: string;
 }
 
 function isItem(value: unknown): value is Item {
@@ -493,7 +493,7 @@ export class ThreadState {
   private readonly runs = new Map<string, Run>();
   private readonly requests = new Map<string, string>();
   private readonly outputs = new Map<string, unknown>();
-  loaded = false;
+  isLoaded = false;
 
   apply(value: unknown): void {
     const update = record(value);
@@ -520,7 +520,7 @@ export class ThreadState {
     listOf(items, isItem).forEach((i) => this.items.set(i.id, i));
     listOf(runs, isRun).forEach((r) => this.runs.set(r.id, r));
     listOf(runtimeRequests, isRequest).forEach((r) => this.requests.set(r.id, r.status));
-    this.loaded = true;
+    this.isLoaded = true;
   }
 
   /** Keeps an output fetched on request, which later updates of the item don't repeat. */
