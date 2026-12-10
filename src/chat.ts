@@ -408,7 +408,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       case 'select':
         return this.handleSelect(message);
       case 'openInT3':
-        return openT3(this.context, this.server, this.threadId ? { path: await this.threadPath(this.threadId) } : {});
+        return this.handleOpenInT3();
       case 'send':
         return this.handleSend(message);
       case 'stop':
@@ -450,6 +450,14 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     const project = this.project();
     const isKnown = project && this.shell.threadsOf(project.id).some((t) => t.id === threadId);
     this.show(isKnown ? threadId : undefined);
+  }
+
+  private async handleOpenInT3(): Promise<void> {
+    // The thread open at the click: another may be chosen while a server starts.
+    const { threadId } = this;
+    // The thread's address comes from the server, so it has to be up first.
+    await this.server.start();
+    await openT3(this.context, this.server, threadId ? { path: await this.threadPath(threadId) } : {});
   }
 
   private async handleSend(message: PageMessage): Promise<void> {
