@@ -16,12 +16,12 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.3.0.vsix
+code --install-extension skirnir-0.3.1.vsix
 ```
 
 ## Threads view
 
-The activity bar icon lists the open folder's threads. From there you can start a thread, reply, stop a run, answer the agent's questions and read the latest messages. You can also right-click selected code or a file and choose **Skírnir: Send to New Thread**.
+The activity bar icon lists the open folder's threads. From there you can start a thread, reply, stop a run, answer the agent's questions and read the latest messages. You can also right-click selected code or a file and choose **Skírnir: Send to Skírnir Thread**.
 
 Click **Sign In** once. T3 asks which access to give and preselects **Read only**:
 

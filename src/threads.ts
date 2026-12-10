@@ -100,10 +100,11 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   }
 
   getTreeItem(thread: Thread): vscode.TreeItem {
-    const item = new vscode.TreeItem(thread.title);
+    // What a thread needs goes first: a long title pushes the description out of a narrow view.
+    const item = new vscode.TreeItem(thread.needs ? `Needs ${thread.needs}: ${thread.title}` : thread.title);
     item.id = thread.threadId;
     const state = thread.needs ? `needs your ${thread.needs}` : thread.status.replace('_', ' ');
-    item.description = `${state} · ${age(thread.updatedAt)}`;
+    item.description = thread.needs ? age(thread.updatedAt) : `${state} · ${age(thread.updatedAt)}`;
     item.tooltip = `${thread.title}\n${state}\n${thread.model}`;
     item.iconPath = icon(thread);
     item.contextValue = ['thread', ACTIVE.includes(thread.status) ? 'active' : '', thread.needs ?? ''].join(' ');
