@@ -94,6 +94,31 @@ summary {
   border: 1px solid var(--vscode-inputValidation-warningBorder, var(--vscode-widget-border));
   border-radius: 6px;
 }
+.approval fieldset {
+  min-width: 0;
+  margin: 8px 0;
+  padding: 0;
+  border: none;
+}
+.approval legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+.option {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 2px 0;
+  cursor: pointer;
+}
+.option .muted {
+  display: block;
+}
+.approval fieldset textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 4px;
+}
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -101,10 +126,11 @@ summary {
   align-items: center;
   gap: 6px;
 }
-#addSelection {
-  margin-right: auto;
+/* Narrow enough that all buttons fit on one line in a default side bar. */
+.row button {
+  padding-inline: 8px;
 }
-#working {
+#addSelection {
   margin-right: auto;
 }
 #chips {

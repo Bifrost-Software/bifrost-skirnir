@@ -14,6 +14,8 @@
   const drawn = new Map();
   /** Requests already answered here, so a button can't be pressed twice. */
   const answered = new Set();
+  /** What is filled in per question, so a redraw doesn't lose it. */
+  const drafts = new Map();
   let threadId;
   let sending = false;
   let hasPending = false;
@@ -98,6 +100,103 @@
     return card;
   }
 
+  /** What would be sent for one question: the chosen options and any typed text. */
+  function chosen(question, draft) {
+    const text = draft.text.trim();
+    const values = [...draft.picked, ...(text ? [text] : [])];
+    return question.multiSelect ? values : values[0];
+  }
+
+  function questionCard(item) {
+    const questions = item.questions ?? [];
+    if (!item.pending) {
+      const node = el('div', 'asked');
+      for (const question of questions) {
+        node.append(el('div', 'text', plain(question.question)));
+        const value = [item.answers?.[question.id] ?? []].flat().join(', ');
+        node.append(el('div', 'muted', value ? `Answer: ${plain(value)}` : 'Not answered'));
+      }
+      return node;
+    }
+    const card = el('section', 'approval');
+    card.append(el('strong', undefined, 'The agent asks'));
+    const sent = answered.has(item.requestId);
+    const row = el('div', 'row');
+    const answers = () => Object.fromEntries(questions.map((q) => [q.id, chosen(q, drafts.get(`${item.requestId}\n${q.id}`))]));
+    const complete = () => questions.every((q) => q.required === false || answers()[q.id]?.length);
+    const submit = () => {
+      if (answered.has(item.requestId) || !complete()) return;
+      answered.add(item.requestId);
+      card.querySelectorAll('input, textarea, button').forEach((node) => (node.disabled = true));
+      post('answer', { threadId, requestId: item.requestId, answers: answers() });
+    };
+    const send = button('Answer', submit);
+    const update = () => (send.disabled = sent || !complete());
+
+    questions.forEach((question, index) => {
+      const key = `${item.requestId}\n${question.id}`;
+      if (!drafts.has(key)) drafts.set(key, { picked: new Set(), text: question.initialAnswer ?? '' });
+      const draft = drafts.get(key);
+      const group = el('fieldset');
+      group.disabled = sent;
+      group.append(el('legend', 'text', plain(question.question)));
+      const boxes = [];
+      let other;
+      for (const option of question.options ?? []) {
+        const value = option.value ?? option.label;
+        const label = el('label', 'option');
+        const box = el('input');
+        box.type = question.multiSelect ? 'checkbox' : 'radio';
+        box.name = `${item.requestId}-${index}`;
+        box.checked = draft.picked.has(value);
+        box.addEventListener('change', () => {
+          if (!question.multiSelect) {
+            // One answer only: choosing an option replaces typed text.
+            draft.picked.clear();
+            draft.text = '';
+            if (other) other.value = '';
+          }
+          if (box.checked) draft.picked.add(value);
+          else draft.picked.delete(value);
+          update();
+        });
+        boxes.push(box);
+        const words = el('span', undefined, plain(option.label));
+        if (option.description && option.description !== option.label) words.append(el('span', 'muted', plain(option.description)));
+        label.append(box, words);
+        group.append(label);
+      }
+      if (question.allowCustomAnswer !== false || !boxes.length) {
+        other = el('textarea');
+        other.rows = boxes.length ? 1 : 3;
+        other.placeholder = boxes.length ? 'Or type your own answer' : 'Type your answer';
+        other.value = draft.text;
+        other.addEventListener('input', () => {
+          draft.text = other.value;
+          if (!question.multiSelect && other.value) {
+            draft.picked.clear();
+            boxes.forEach((box) => (box.checked = false));
+          }
+          update();
+        });
+        other.addEventListener('keydown', (event) => {
+          if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+            event.preventDefault();
+            submit();
+          }
+        });
+        group.append(other);
+      }
+      card.append(group);
+    });
+
+    update();
+    row.append(button('Open in T3', () => post('openInT3'), 'quiet'), send);
+    card.append(row);
+    if (sent) card.append(el('div', 'muted', 'Answer sent…'));
+    return card;
+  }
+
   function draw(item) {
     switch (item.type) {
       case 'user_message': {
@@ -142,13 +241,8 @@
         return fold('Plan', item.steps ?? '', item.status);
       case 'approval_request':
         return approval(item);
-      case 'user_input_request': {
-        const card = el('section', 'approval');
-        card.append(el('strong', undefined, 'The agent asked a question'));
-        for (const question of item.questions ?? []) card.append(el('div', 'text', question));
-        if (item.status !== 'completed') card.append(button('Answer in T3', () => post('openInT3'), 'quiet'));
-        return card;
-      }
+      case 'user_input_request':
+        return questionCard(item);
       case 'checkpoint':
         return null;
       case 'notices':

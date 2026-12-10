@@ -15,6 +15,7 @@ import {
   Model,
   ModelSelection,
   modelsFrom,
+  Question,
   SCOPES,
   ShellState,
   ShellThread,
@@ -353,7 +354,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   /** Messages from the page. Everything is checked against what we hold, not taken on trust. */
-  private async receive(message: { type: string; threadId?: string; requestId?: string; itemId?: string; text?: string; decision?: string; model?: string; access?: string }) {
+  private async receive(message: { type: string; threadId?: string; requestId?: string; itemId?: string; text?: string; decision?: string; model?: string; access?: string; answers?: unknown }) {
     try {
       const threadId = this.threadId;
       switch (message.type) {
@@ -449,6 +450,16 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
           }
           this.output.appendLine(`[skirnir] Chat: ${decision} in thread ${threadId}.`);
           await this.connection?.command({ type: 'runtime-request.respond', threadId, requestId, decision });
+          return;
+        }
+        case 'answer': {
+          const { requestId } = message;
+          if (!threadId || threadId !== message.threadId || !requestId || !this.thread.isPending(requestId)) {
+            throw new Error('That question is no longer waiting for an answer.');
+          }
+          const asked = this.thread.list().find((i) => i.type === 'user_input_request' && i.requestId === requestId);
+          const answers = answersFor(asked?.questions ?? [], message.answers);
+          await this.connection?.command({ type: 'runtime-request.respond', threadId, requestId, answers });
           return;
         }
       }
@@ -634,16 +645,38 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       deletions: item.deletions,
       toolName: item.toolName ?? undefined,
       steps: cut(item.steps),
-      questions: item.questions?.map((q) => q.question),
+      questions: item.questions,
+      answers: item.questionAnswer?.answers,
       requestId: item.requestId,
       requestKind: item.requestKind,
       prompt: item.prompt,
       reason: item.reason,
       files: item.attachments?.map((a) => a.name),
       // T3 can go on listing a request as waiting after its run was stopped.
-      pending: Boolean(item.requestId && this.thread.isPending(item.requestId)) && !['completed', 'cancelled', 'failed'].includes(item.status),
+      // A question the agent doesn't wait on can still be answered after its item is complete.
+      pending:
+        Boolean(item.requestId && this.thread.isPending(item.requestId)) &&
+        !(item.responseMode === 'message' ? ['cancelled', 'failed'] : ['completed', 'cancelled', 'failed']).includes(item.status),
     };
   }
+}
+
+/** The page's answers to these questions: text, or a list for multiple choice. */
+function answersFor(questions: Question[], given: unknown): Record<string, string | string[]> {
+  const answers: Record<string, string | string[]> = {};
+  for (const question of questions) {
+    const value = (given as Record<string, unknown> | undefined)?.[question.id];
+    const texts = (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string' && v.trim() !== '');
+    if (texts.length) {
+      answers[question.id] = question.multiSelect ? texts : texts[0];
+    } else if (question.required !== false) {
+      throw new Error(`Answer "${question.question}" first.`);
+    }
+  }
+  if (!questions.length) {
+    throw new Error('That question is no longer waiting for an answer.');
+  }
+  return answers;
 }
 
 function modelKey(selection: ModelSelection): string {
@@ -671,6 +704,7 @@ function page(webview: vscode.Webview, media: vscode.Uri): string {
 <main id="log" aria-live="polite"></main>
 <p id="problem" role="alert" hidden></p>
 <footer id="composer" hidden>
+  <div id="working" hidden>Working…</div>
   <div id="chips" hidden></div>
   <textarea id="input" rows="3"></textarea>
   <div id="picker" class="row" hidden>
@@ -680,7 +714,6 @@ function page(webview: vscode.Webview, media: vscode.Uri): string {
   <div class="row">
     <button id="addFile" class="quiet" title="Attach files">＋ File</button>
     <button id="addSelection" class="quiet" title="Attach the code selected in the editor">＋ Selection</button>
-    <span id="working" hidden>Working…</span>
     <button id="stop" class="quiet" hidden>Stop</button>
     <button id="send">Send</button>
   </div>

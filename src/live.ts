@@ -372,8 +372,24 @@ export interface Item {
   requestKind?: string;
   prompt?: string;
   reason?: string;
-  questions?: { question: string }[];
+  questions?: Question[];
+  /** Set once a question is answered, keyed by question id. */
+  questionAnswer?: { answers: Record<string, unknown> };
+  /** 'message' when the agent keeps working while its question waits. */
+  responseMode?: string;
   attachments?: { name: string }[];
+}
+
+export interface Question {
+  id: string;
+  header?: string;
+  question: string;
+  options?: { label: string; description?: string; value?: string }[];
+  multiSelect?: boolean;
+  /** Free text is allowed unless this is false. */
+  allowCustomAnswer?: boolean;
+  initialAnswer?: string;
+  required?: boolean;
 }
 
 interface Run {
