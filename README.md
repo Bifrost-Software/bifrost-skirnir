@@ -16,18 +16,18 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.4.0.vsix
+code --install-extension skirnir-0.4.1.vsix
 ```
 
 ## Chat tab
 
-Skírnir has a tab in the secondary side bar, beside the other AI chats. Type in the box to start a thread, choosing its model and access (**Supervised** unless you change it), or choose one of the open folder's threads to read it as it is written, reply, stop a run, and **Approve** or **Deny** what the agent asks to do. A reply sent while the agent is working is queued.
+Skírnir has a tab in the secondary side bar, beside the other AI chats. Type in the box to start a thread, choosing its model and access (**Supervised** unless you change it), or choose one of the open folder's threads to read it as it is written, reply, stop a run, and **Approve** or **Deny** what the agent asks to do. A reply sent while the agent is working is queued. The pickers under the box show the thread's model and access; a change applies to its next turn, and they are locked while the agent works.
 
 Click **Connect** once. Skírnir pairs with T3 asking for two permissions only: read threads, and operate threads. Operating includes approving, and Skírnir approves only when you click. The connection lasts 30 days. **Skírnir: Disconnect Chat** forgets it in VS Code; to revoke it, use T3's **Settings → Sharing & access**. With `skirnir.serverUrl` set, Connect asks you to paste a pairing link.
 
 The tab uses the interface of T3's own app, which isn't documented. A T3 update can break it; the threads view and T3's page keep working if it does.
 
-Not in the chat yet: changing a thread's model or access, attaching files, and answering the agent's questions (the card opens T3).
+Not in the chat yet: model options such as reasoning effort, attaching files, and answering the agent's questions (the card opens T3).
 
 ## Threads view
 

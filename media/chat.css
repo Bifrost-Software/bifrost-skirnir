@@ -103,8 +103,11 @@ summary {
 #working {
   margin-right: auto;
 }
-#start {
+#picker {
   justify-content: stretch;
+}
+select:disabled {
+  opacity: 0.6;
 }
 textarea {
   resize: vertical;

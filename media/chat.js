@@ -149,16 +149,33 @@
       }
       case 'checkpoint':
         return null;
+      case 'notices':
+        return fold(`${item.lines.length} notices`, item.lines.join('\n'), '');
       default:
         return el('div', 'muted', item.title || item.note || item.type.replace(/_/g, ' '));
     }
+  }
+
+  /** Agents can report dozens of notices at once, which would bury the answer. */
+  function group(items) {
+    const grouped = [];
+    for (const item of items) {
+      const last = grouped[grouped.length - 1];
+      const line = item.title || item.note || '';
+      if (item.type !== 'system_notice') grouped.push(item);
+      else if (last?.type === 'notices') last.lines.push(line);
+      else if (last?.type === 'system_notice') {
+        grouped[grouped.length - 1] = { id: `notices:${last.id}`, type: 'notices', lines: [last.title || last.note || '', line] };
+      } else grouped.push(item);
+    }
+    return grouped;
   }
 
   function drawItems(items, earlier) {
     const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     const nodes = [];
     if (earlier) nodes.push(el('div', 'muted', 'Older messages: open the thread in T3.'));
-    for (const item of items) {
+    for (const item of group(items)) {
       const key = JSON.stringify(item) + answered.has(item.requestId);
       let entry = drawn.get(item.id);
       if (!entry || entry.key !== key) {
@@ -198,25 +215,39 @@
     error: (screen) => notice(screen.message, 'Try Again', 'retry'),
   };
 
-  /** Fills the pickers once per list, so a later update doesn't undo a choice. */
-  function drawChoices(start) {
-    const signature = JSON.stringify(start.models);
-    if (model.dataset.signature === signature && access.options.length) return;
-    const groups = new Map();
-    for (const item of start.models) {
-      if (!groups.has(item.group)) {
-        const group = el('optgroup');
-        group.label = item.group;
-        groups.set(item.group, group);
+  /**
+   * Fills the pickers. A list is only rebuilt and a value only set when what the extension says
+   * changes, so an update doesn't close an open list or undo a choice for a new thread.
+   */
+  function drawChoices(picker, key) {
+    const signature = JSON.stringify(picker.models);
+    if (model.dataset.signature !== signature) {
+      const groups = new Map();
+      for (const item of picker.models) {
+        if (!groups.has(item.group)) {
+          const group = el('optgroup');
+          group.label = item.group;
+          groups.set(item.group, group);
+        }
+        groups.get(item.group).append(new Option(item.label, item.value));
       }
-      groups.get(item.group).append(new Option(item.label, item.value));
+      model.replaceChildren(...(groups.size ? groups.values() : [new Option('Loading models…', '')]));
+      model.dataset.signature = signature;
+      delete model.dataset.applied;
     }
-    model.replaceChildren(...(groups.size ? groups.values() : [new Option('Loading models…', '')]));
-    model.dataset.signature = signature;
-    if (start.model) model.value = start.model;
     if (!access.options.length) {
-      access.replaceChildren(...start.access.map((a) => new Option(a.label, a.value)));
-      access.value = start.chosenAccess;
+      access.replaceChildren(...picker.access.map((a) => new Option(a.label, a.value)));
+    }
+    apply(model, picker.model, key);
+    apply(access, picker.chosenAccess, key);
+    model.disabled = access.disabled = picker.locked;
+  }
+
+  function apply(select, value, key) {
+    const applied = `${key}\n${value}`;
+    if (value && select.dataset.applied !== applied) {
+      select.value = value;
+      select.dataset.applied = applied;
     }
   }
 
@@ -253,11 +284,11 @@
     byId('working').hidden = !state.working;
     byId('stop').hidden = !state.working;
     byId('send').textContent = !state.threadId ? 'Start' : state.working ? 'Queue' : 'Send';
-    byId('start').hidden = !state.start;
+    byId('picker').hidden = !state.picker;
     input.placeholder = state.threadId
       ? 'Reply (Enter to send, Shift+Enter for a new line)'
       : 'What should the agent do? (Enter to start)';
-    if (state.start) drawChoices(state.start);
+    if (state.picker) drawChoices(state.picker, state.threadId ?? '');
 
     if (!state.threadId) {
       const list = el('div', 'notice');
@@ -283,6 +314,9 @@
   }
 
   select.addEventListener('change', () => post('select', { threadId: select.value }));
+  // On an open thread a choice is a change; for a new one it waits for the first message.
+  model.addEventListener('change', () => threadId && post('change', { threadId, model: model.value }));
+  access.addEventListener('change', () => threadId && post('change', { threadId, access: access.value }));
   byId('new').addEventListener('click', () => {
     post('select', { threadId: '' });
     input.focus();
@@ -306,6 +340,8 @@
     } else if (data.type === 'problem') {
       problem.textContent = data.text;
       problem.hidden = false;
+      delete model.dataset.applied;
+      delete access.dataset.applied;
       sending = false;
       answered.clear();
     }

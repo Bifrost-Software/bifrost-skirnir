@@ -12,6 +12,7 @@ import {
   modelsFrom,
   SCOPES,
   ShellState,
+  ShellThread,
   ThreadState,
 } from './live';
 import { SignInRequired, Token } from './mcp';
@@ -321,6 +322,11 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
           }
           return;
         }
+        case 'change':
+          if (threadId && threadId === message.threadId) {
+            await this.change(threadId, message.model, message.access);
+          }
+          return;
         case 'stop': {
           const runId = this.thread.activeRunId;
           if (threadId && runId) {
@@ -346,6 +352,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       const text = (err as Error).message;
       this.output.appendLine(`[skirnir] Chat: ${text}`);
       await this.view?.webview.postMessage({ type: 'problem', text });
+      // Redraw, so a picker that couldn't be changed shows what the thread really has.
+      this.draw();
     }
   }
 
@@ -376,6 +384,44 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     this.show(threadId);
   }
 
+  /** Changes the open thread's model or access, for its next turn. */
+  private async change(threadId: string, model?: string, access?: string): Promise<void> {
+    const thread = this.shell.threads.get(threadId);
+    if (!this.connection || !thread) {
+      throw new Error('Not connected to this thread, so nothing was changed.');
+    }
+    if (thread.activeRunId || this.thread.activeRunId) {
+      throw new Error('Wait until the agent is done, or stop it, before changing the model or access.');
+    }
+    const chosen = this.models.find((m) => modelKey(m) === model);
+    if (chosen && (!thread.modelSelection || modelKey(thread.modelSelection) !== model)) {
+      const modelSelection = { instanceId: chosen.instanceId, model: chosen.model };
+      await this.connection.command({ type: 'thread.model-selection.set', threadId, modelSelection });
+      this.output.appendLine(`[skirnir] Chat: thread ${threadId} now uses ${chosen.instanceId} ${chosen.model}.`);
+    }
+    if (ACCESS.some((a) => a.value === access) && access !== thread.runtimeMode) {
+      await this.connection.command({ type: 'thread.runtime-mode.set', threadId, runtimeMode: access });
+      this.output.appendLine(`[skirnir] Chat: thread ${threadId} now has access ${access}.`);
+    }
+  }
+
+  /** The open thread's model and access, with the other choices. */
+  private threadChoices(thread: ShellThread) {
+    const current = thread.modelSelection && modelKey(thread.modelSelection);
+    const models = this.models.map((m) => ({ value: modelKey(m), label: m.name, group: m.provider }));
+    // A model T3 no longer offers is still what this thread has.
+    if (current && thread.modelSelection && !models.some((m) => m.value === current)) {
+      models.push({ value: current, label: thread.modelSelection.model, group: thread.modelSelection.instanceId });
+    }
+    return {
+      models,
+      model: current,
+      access: ACCESS,
+      chosenAccess: thread.runtimeMode,
+      locked: Boolean(thread.activeRunId || this.thread.activeRunId),
+    };
+  }
+
   /** What the new thread pickers offer, and what they start on. */
   private newThreadChoices() {
     const project = this.project();
@@ -394,6 +440,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       model: model && modelKey(model),
       access: ACCESS,
       chosenAccess: last?.access ?? ACCESS[0].value,
+      locked: false,
     };
   }
 
@@ -403,6 +450,15 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     });
     const { environmentId } = (await response.json()) as { environmentId: string };
     return `/${environmentId}/${encodeURIComponent(threadId)}`;
+  }
+
+  private picker(threads: ShellThread[]) {
+    if (!this.threadId) {
+      return this.newThreadChoices();
+    }
+    // A thread just started may not be listed yet.
+    const thread = threads.find((t) => t.id === this.threadId);
+    return thread && this.threadChoices(thread);
   }
 
   /** Sends the page what to show. Updates come in bursts, so they are gathered briefly. */
@@ -438,7 +494,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         working: t.activeRunId !== null,
       })),
       threadId: this.threadId,
-      start: this.threadId ? undefined : this.newThreadChoices(),
+      picker: this.picker(threads),
       loading: Boolean(this.threadId) && !this.thread.loaded,
       working: Boolean(this.threadId && this.thread.activeRunId),
       earlier: items.length > SHOWN_ITEMS,
@@ -507,7 +563,7 @@ function page(webview: vscode.Webview, media: vscode.Uri): string {
 <p id="problem" role="alert" hidden></p>
 <footer id="composer" hidden>
   <textarea id="input" rows="3"></textarea>
-  <div id="start" class="row" hidden>
+  <div id="picker" class="row" hidden>
     <select id="model" aria-label="Model"></select>
     <select id="access" aria-label="Access" title="What the agent may do without asking"></select>
   </div>

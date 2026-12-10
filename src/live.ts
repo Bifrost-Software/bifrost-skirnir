@@ -233,6 +233,7 @@ export function modelsFrom(config: unknown): Model[] {
 
 export interface ShellThread {
   modelSelection?: ModelSelection;
+  runtimeMode?: string;
   id: string;
   projectId: string;
   title: string;
