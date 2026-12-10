@@ -2,6 +2,7 @@
 // documented and can change with any T3 update, so everything that depends on it is in this file.
 // No VS Code imports, so it can be run and tested with plain Node.
 import { randomUUID } from 'crypto';
+import { hasStrings, isArrayOf, isRecord, listOf, parseJson, record, text as textOf } from './guards';
 import { SignInRequired, Token } from './mcp';
 
 /** All the chat needs: read threads, and send, stop and answer in them. */
@@ -40,11 +41,13 @@ export async function exchangePairing(base: string, credential: string, label: s
     }),
     signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
   });
-  const body = (await response.json().catch(() => ({}))) as { access_token?: string; expires_in?: number };
-  if (!response.ok || !body.access_token) {
+  const body = record(await response.json().catch(() => ({})));
+  const accessToken = textOf(body.access_token);
+  if (!response.ok || !accessToken) {
     throw new Error(`T3 didn't accept the pairing code (HTTP ${response.status}).`);
   }
-  return { accessToken: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000 };
+  const seconds = typeof body.expires_in === 'number' ? body.expires_in : 3600;
+  return { accessToken, expiresAt: Date.now() + seconds * 1000 };
 }
 
 export interface Attachment {
@@ -109,7 +112,7 @@ export class LiveConnection {
     if (response.status === 401 || response.status === 403) {
       throw new SignInRequired();
     }
-    const { ticket } = (await response.json().catch(() => ({}))) as { ticket?: string };
+    const ticket = textOf(record(await response.json().catch(() => ({}))).ticket);
     if (!ticket) {
       throw new Error(`T3 didn't open a live connection (HTTP ${response.status}).`);
     }
@@ -166,10 +169,11 @@ export class LiveConnection {
   /** Stores a file in T3, and returns how a message refers to it. */
   async upload(name: string, bytes: Uint8Array): Promise<Attachment> {
     const described = { ...describeFile(name), name: name.slice(-255), sizeBytes: bytes.byteLength };
-    const { attachmentId, relativeUrl } = (await this.call('attachments.createUploadUrl', described)) as {
-      attachmentId: string;
-      relativeUrl: string;
-    };
+    const target = await this.call('attachments.createUploadUrl', described);
+    if (!hasStrings(target, 'attachmentId', 'relativeUrl')) {
+      throw new Error(`T3 didn't say where to put ${name}.`);
+    }
+    const { attachmentId, relativeUrl } = target;
     const response = await fetch(new URL(relativeUrl, this.base), {
       method: 'POST',
       headers: { 'content-type': described.mimeType },
@@ -204,26 +208,25 @@ export class LiveConnection {
   }
 
   private receive(data: string): void {
-    const parsed = JSON.parse(data) as unknown;
-    for (const message of (Array.isArray(parsed) ? parsed : [parsed]) as {
-      _tag: string;
-      requestId?: string;
-      values?: unknown[];
-      exit?: { _tag: string; value?: unknown; cause?: unknown };
-    }[]) {
-      const call = this.waiting.get(message.requestId ?? '');
+    const parsed = parseJson(data);
+    const messages: unknown[] = Array.isArray(parsed) ? parsed : [parsed];
+    for (const message of messages.map(record)) {
+      const requestId = textOf(message.requestId);
+      const call = this.waiting.get(requestId ?? '');
       if (message._tag === 'Ping') {
         this.send({ _tag: 'Pong' });
       } else if (message._tag === 'Chunk') {
         // T3 holds back the next chunk until this one is acknowledged.
-        this.send({ _tag: 'Ack', requestId: message.requestId });
-        message.values?.forEach((value) => call?.onValue?.(value));
+        this.send({ _tag: 'Ack', requestId });
+        const values: unknown[] = Array.isArray(message.values) ? message.values : [];
+        values.forEach((value) => call?.onValue?.(value));
       } else if (message._tag === 'Exit') {
-        this.waiting.delete(message.requestId ?? '');
-        if (message.exit?._tag === 'Success') {
-          call?.resolve(message.exit.value);
+        this.waiting.delete(requestId ?? '');
+        const exit = record(message.exit);
+        if (exit._tag === 'Success') {
+          call?.resolve(exit.value);
         } else {
-          call?.reject(new Error(failure(message.exit?.cause)));
+          call?.reject(new Error(failure(exit.cause)));
         }
       }
     }
@@ -233,7 +236,7 @@ export class LiveConnection {
 /** The readable part of a failed request. */
 function failure(cause: unknown): string {
   const found = /"message":("(?:[^"\\]|\\.)*")/.exec(JSON.stringify(cause) ?? '');
-  return found ? (JSON.parse(found[1]) as string) : 'T3 refused the request.';
+  return (found && textOf(parseJson(found[1]))) ?? 'T3 refused the request.';
 }
 
 export interface ModelSelection {
@@ -280,12 +283,13 @@ export function optionValues(settings: OptionDescriptor[], chosen?: OptionValue[
 
 /** The values that fit these settings, as T3 wants them. Anything else is dropped. */
 export function optionList(settings: OptionDescriptor[], values: unknown): OptionValue[] {
-  const given = (values ?? {}) as Record<string, unknown>;
-  return settings.flatMap(({ id, type, options }) => {
+  const given = record(values);
+  return settings.flatMap(({ id, type, options }): OptionValue[] => {
     const value = given[id];
-    const fits =
-      type === 'boolean' ? typeof value === 'boolean' : typeof value === 'string' && options?.some((o) => o.id === value);
-    return fits ? [{ id, value: value as string | boolean }] : [];
+    if (type === 'boolean') {
+      return typeof value === 'boolean' ? [{ id, value }] : [];
+    }
+    return typeof value === 'string' && options?.some((o) => o.id === value) ? [{ id, value }] : [];
   });
 }
 
@@ -307,36 +311,49 @@ export const ACCESS = [
 
 /** The models of the agents T3 can use right now, from `server.getConfig`. */
 export function modelsFrom(config: unknown): Model[] {
-  const { providers, modelCapabilityProfiles } = config as {
-    /** T3 may list settings shared by several models once, here. */
-    modelCapabilityProfiles?: Record<string, OptionDescriptor[]>;
-    providers?: {
-      instanceId: string;
-      displayName?: string;
-      enabled?: boolean;
-      installed?: boolean;
-      auth?: { status?: string };
-      models?: {
-        slug: string;
-        name?: string;
-        isDefault?: boolean;
-        capabilities?: { optionDescriptors?: OptionDescriptor[]; optionProfileId?: string } | null;
-      }[];
-    }[];
-  };
-  return (providers ?? [])
-    .filter((p) => p.enabled !== false && p.installed !== false && p.auth?.status !== 'unauthenticated')
-    .flatMap((p) =>
-      (p.models ?? []).map((m) => ({
-        instanceId: p.instanceId,
-        model: m.slug,
-        name: m.name ?? m.slug,
-        provider: p.displayName ?? p.instanceId,
-        isDefault: Boolean(m.isDefault),
-        settings:
-          m.capabilities?.optionDescriptors ?? modelCapabilityProfiles?.[m.capabilities?.optionProfileId ?? ''] ?? [],
-      }))
-    );
+  const { providers, modelCapabilityProfiles } = record(config);
+  // T3 may list settings shared by several models once, in these profiles.
+  const profiles = record(modelCapabilityProfiles);
+  return listOf(providers, isRecord)
+    .filter((p) => p.enabled !== false && p.installed !== false && record(p.auth).status !== 'unauthenticated')
+    .flatMap((p) => providerModels(p, profiles));
+}
+
+function providerModels(provider: Readonly<Record<string, unknown>>, profiles: Readonly<Record<string, unknown>>): Model[] {
+  const instanceId = textOf(provider.instanceId);
+  if (!instanceId) {
+    return [];
+  }
+  return listOf(provider.models, isRecord).flatMap((model) => {
+    const slug = textOf(model.slug);
+    if (!slug) {
+      return [];
+    }
+    const { optionDescriptors, optionProfileId } = record(model.capabilities);
+    return [
+      {
+        instanceId,
+        model: slug,
+        name: textOf(model.name) ?? slug,
+        provider: textOf(provider.displayName) ?? instanceId,
+        isDefault: Boolean(model.isDefault),
+        settings: listOf(optionDescriptors ?? profiles[textOf(optionProfileId) ?? ''], isOptionDescriptor),
+      },
+    ];
+  });
+}
+
+function isChoice(value: unknown): value is { id: string; label: string; isDefault?: boolean } {
+  return hasStrings(value, 'id', 'label');
+}
+
+function isOptionDescriptor(value: unknown): value is OptionDescriptor {
+  return (
+    isRecord(value) &&
+    hasStrings(value, 'id', 'label') &&
+    (value.type === 'boolean' || value.type === 'select') &&
+    (value.options === undefined || isArrayOf(value.options, isChoice))
+  );
 }
 
 export interface ShellThread {
@@ -359,42 +376,43 @@ export interface ShellProject {
   defaultModelSelection?: ModelSelection | null;
 }
 
+function isShellThread(value: unknown): value is ShellThread {
+  return hasStrings(value, 'id', 'projectId', 'title', 'updatedAt');
+}
+
+function isShellProject(value: unknown): value is ShellProject {
+  return hasStrings(value, 'id', 'workspaceRoot');
+}
+
 /** The thread and project lists, kept current from `orchestration.subscribeShell`. */
 export class ShellState {
   readonly projects = new Map<string, ShellProject>();
   readonly threads = new Map<string, ShellThread>();
 
   apply(value: unknown): void {
-    const item = value as {
-      kind: string;
-      snapshot?: { projects: ShellProject[]; threads: ShellThread[] };
-      project?: ShellProject;
-      projectId?: string;
-      thread?: ShellThread;
-      threadId?: string;
-      location?: string;
-      resolvedRepositoryIdentityRoots?: string[];
-    };
-    if (item.kind === 'snapshot' && item.snapshot && item.resolvedRepositoryIdentityRoots) {
-      // A follow-up that only fills in project details. It carries no threads.
-      item.snapshot.projects.forEach((p) => this.projects.set(p.id, p));
-    } else if (item.kind === 'snapshot' && item.snapshot) {
-      this.projects.clear();
-      this.threads.clear();
-      item.snapshot.projects.forEach((p) => this.projects.set(p.id, p));
-      item.snapshot.threads.forEach((t) => this.threads.set(t.id, t));
-    } else if (item.kind === 'project.updated' && item.project) {
+    const item = record(value);
+    const projectId = textOf(item.projectId);
+    const threadId = textOf(item.threadId);
+    if (item.kind === 'snapshot' && isRecord(item.snapshot)) {
+      // A follow-up that only fills in project details carries no threads.
+      if (!item.resolvedRepositoryIdentityRoots) {
+        this.projects.clear();
+        this.threads.clear();
+        listOf(item.snapshot.threads, isShellThread).forEach((t) => this.threads.set(t.id, t));
+      }
+      listOf(item.snapshot.projects, isShellProject).forEach((p) => this.projects.set(p.id, p));
+    } else if (item.kind === 'project.updated' && isShellProject(item.project)) {
       this.projects.set(item.project.id, item.project);
-    } else if (item.kind === 'project.removed' && item.projectId) {
-      this.projects.delete(item.projectId);
-    } else if (item.kind === 'thread.updated' && item.thread) {
+    } else if (item.kind === 'project.removed' && projectId) {
+      this.projects.delete(projectId);
+    } else if (item.kind === 'thread.updated' && isShellThread(item.thread)) {
       if (item.location === 'archive') {
         this.threads.delete(item.thread.id);
       } else {
         this.threads.set(item.thread.id, item.thread);
       }
-    } else if (item.kind === 'thread.removed' && item.threadId) {
-      this.threads.delete(item.threadId);
+    } else if (item.kind === 'thread.removed' && threadId) {
+      this.threads.delete(threadId);
     }
   }
 
@@ -457,6 +475,18 @@ interface Run {
   status: string;
 }
 
+function isItem(value: unknown): value is Item {
+  return isRecord(value) && hasStrings(value, 'id', 'type', 'status') && typeof value.ordinal === 'number';
+}
+
+function isRun(value: unknown): value is Run {
+  return isRecord(value) && hasStrings(value, 'id', 'status') && typeof value.ordinal === 'number';
+}
+
+function isRequest(value: unknown): value is { id: string; status: string } {
+  return hasStrings(value, 'id', 'status');
+}
+
 /** One open thread, kept current from `orchestration.subscribeThread`. */
 export class ThreadState {
   private readonly items = new Map<string, Item>();
@@ -466,38 +496,31 @@ export class ThreadState {
   loaded = false;
 
   apply(value: unknown): void {
-    const update = value as {
-      kind: string;
-      projection?: {
-        turnItems: Item[];
-        visibleTurnItems?: { item: Item }[];
-        runs: Run[];
-        runtimeRequests: { id: string; status: string }[];
-      };
-      event?: { type: string; payload: unknown };
-    };
-    if (update.kind === 'snapshot' && update.projection) {
-      this.items.clear();
-      this.runs.clear();
-      this.requests.clear();
-      const visible = update.projection.visibleTurnItems?.map((v) => v.item);
-      (visible ?? update.projection.turnItems).forEach((i) => this.items.set(i.id, i));
-      update.projection.runs.forEach((r) => this.runs.set(r.id, r));
-      update.projection.runtimeRequests.forEach((r) => this.requests.set(r.id, r.status));
-      this.loaded = true;
+    const update = record(value);
+    if (update.kind === 'snapshot' && isRecord(update.projection)) {
+      this.load(update.projection);
       return;
     }
-    const event = update.kind === 'event' ? update.event : undefined;
-    if (event?.type === 'turn-item.updated') {
-      const item = event.payload as Item;
-      this.items.set(item.id, item);
-    } else if (event?.type === 'run.created' || event?.type === 'run.updated') {
-      const run = event.payload as Run;
-      this.runs.set(run.id, run);
-    } else if (event?.type === 'runtime-request.updated') {
-      const request = event.payload as { id: string; status: string };
-      this.requests.set(request.id, request.status);
+    const { type, payload } = record(update.kind === 'event' ? update.event : undefined);
+    if (type === 'turn-item.updated' && isItem(payload)) {
+      this.items.set(payload.id, payload);
+    } else if ((type === 'run.created' || type === 'run.updated') && isRun(payload)) {
+      this.runs.set(payload.id, payload);
+    } else if (type === 'runtime-request.updated' && isRequest(payload)) {
+      this.requests.set(payload.id, payload.status);
     }
+  }
+
+  private load(projection: Readonly<Record<string, unknown>>): void {
+    this.items.clear();
+    this.runs.clear();
+    this.requests.clear();
+    const { visibleTurnItems, turnItems, runs, runtimeRequests } = projection;
+    const items: unknown = Array.isArray(visibleTurnItems) ? visibleTurnItems.map((v) => record(v).item) : turnItems;
+    listOf(items, isItem).forEach((i) => this.items.set(i.id, i));
+    listOf(runs, isRun).forEach((r) => this.runs.set(r.id, r));
+    listOf(runtimeRequests, isRequest).forEach((r) => this.requests.set(r.id, r.status));
+    this.loaded = true;
   }
 
   /** Keeps an output fetched on request, which later updates of the item don't repeat. */

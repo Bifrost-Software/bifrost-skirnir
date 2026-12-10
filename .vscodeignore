@@ -8,3 +8,4 @@ tsconfig.json
 __.vscode/**
 
 .claude/**
+eslint.config.mjs

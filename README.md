@@ -12,11 +12,13 @@ npm install
 
 Then press **F5** in VS Code. A second VS Code window (Extension Development Host) opens with the extension loaded. Open a project folder there, then run **Skírnir: Open** from the Command Palette or click **Skírnir** in the status bar.
 
+`npm run lint` checks the code with ESLint. Packaging runs it first and stops on any error.
+
 To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.4.5.vsix
+code --install-extension skirnir-0.4.6.vsix
 ```
 
 ## Chat tab

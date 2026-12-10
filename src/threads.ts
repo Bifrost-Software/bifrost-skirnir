@@ -1,7 +1,8 @@
 // The activity bar view: this folder's T3 threads, built on T3's MCP interface.
 // Approving what an agent wants to do isn't possible over MCP, so that stays in T3's own page.
 import * as vscode from 'vscode';
-import { McpClient, signIn, SignInRequired, Token } from './mcp';
+import { hasStrings, isArrayOf, isRecord, isString, record, text as textOf, toError } from './guards';
+import { McpClient, parseToken, signIn, SignInRequired } from './mcp';
 import { openT3 } from './browser';
 import { T3Server } from './server';
 
@@ -60,6 +61,67 @@ interface ThreadDetail {
   earlierPosition?: number | null;
 }
 
+interface ProjectPage {
+  projects: Project[];
+  nextCursor?: unknown;
+}
+
+interface Capabilities {
+  providers: { providerInstanceId: string; displayName: string; models: { id: string; label?: string }[] }[];
+}
+
+function isThread(value: unknown): value is Thread {
+  return hasStrings(value, 'threadId', 'title', 'status', 'model', 'updatedAt');
+}
+
+function isThreadList(value: unknown): value is { threads: Thread[] } {
+  return isRecord(value) && isArrayOf(value.threads, isThread);
+}
+
+function isRequestList(value: unknown): value is { requestIds: string[] } {
+  return isRecord(value) && isArrayOf(value.requestIds, isString);
+}
+
+function isOption(value: unknown): value is Question['options'][number] {
+  return hasStrings(value, 'label');
+}
+
+function isQuestion(value: unknown): value is Question {
+  return isRecord(value) && hasStrings(value, 'id', 'question') && isArrayOf(value.options, isOption);
+}
+
+function isQuestionList(value: unknown): value is { questions: Question[] } {
+  return isRecord(value) && isArrayOf(value.questions, isQuestion);
+}
+
+function isEntry(value: unknown): value is ThreadDetail['items'][number] {
+  return isRecord(value) && typeof value.type === 'string' && typeof value.position === 'number';
+}
+
+function isThreadDetail(value: unknown): value is ThreadDetail {
+  return isRecord(value) && isThread(value.thread) && isArrayOf(value.items, isEntry);
+}
+
+function isProject(value: unknown): value is Project {
+  return hasStrings(value, 'id', 'workspaceRoot');
+}
+
+function isProjectPage(value: unknown): value is ProjectPage {
+  return isRecord(value) && isArrayOf(value.projects, isProject);
+}
+
+function isModel(value: unknown): value is { id: string } {
+  return hasStrings(value, 'id');
+}
+
+function isProvider(value: unknown): value is Capabilities['providers'][number] {
+  return isRecord(value) && hasStrings(value, 'providerInstanceId') && isArrayOf(value.models, isModel);
+}
+
+function isCapabilities(value: unknown): value is Capabilities {
+  return isRecord(value) && isArrayOf(value.providers, isProvider);
+}
+
 export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.TextDocumentContentProvider, vscode.Disposable {
   private readonly view: vscode.TreeView<Thread>;
   private readonly treeChanged = new vscode.EventEmitter<void>();
@@ -98,7 +160,9 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
 
   dispose(): void {
     this.stopPolling();
-    this.disposables.forEach((d) => d.dispose());
+    this.disposables.forEach((d) => {
+      d.dispose();
+    });
   }
 
   getChildren(parent?: Thread): Thread[] {
@@ -146,7 +210,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
         this.show('noProject');
         return;
       }
-      const { threads } = await client.call<{ threads: Thread[] }>('t3_thread_list', {
+      const { threads } = await client.read('t3_thread_list', isThreadList, {
         projectId: this.project.id,
         limit: 30,
       });
@@ -180,7 +244,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
         this.show('stopped');
         return;
       }
-      this.output.appendLine(`[skirnir] Couldn't load threads: ${(err as Error).message}`);
+      this.output.appendLine(`[skirnir] Couldn't load threads: ${toError(err).message}`);
       this.show('unreachable');
     }
   }
@@ -230,7 +294,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
         await this.context.secrets.delete(addressKey(base));
       }
     }
-    const token = stored ? (JSON.parse(stored) as Token) : undefined;
+    const token = stored ? parseToken(stored) : undefined;
     if (!token || token.expiresAt < Date.now()) {
       this.note(
         token
@@ -371,7 +435,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
     if (!thread) {
       return;
     }
-    const { requestIds } = await client.call<{ requestIds: string[] }>('t3_pending_request', {
+    const { requestIds } = await client.read('t3_pending_request', isRequestList, {
       action: 'list',
       threadId: thread.threadId,
     });
@@ -379,7 +443,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
       return this.openInT3(thread);
     }
     const requestId = requestIds[0];
-    const { questions } = await client.call<{ questions: Question[] }>('t3_pending_request', {
+    const { questions } = await client.read('t3_pending_request', isQuestionList, {
       action: 'read',
       threadId: thread.threadId,
       requestId,
@@ -412,7 +476,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   async provideTextDocumentContent(uri: vscode.Uri): Promise<string> {
     try {
       const client = await this.requireClient();
-      const { thread, items, earlierPosition } = await client.call<ThreadDetail>('t3_thread_read', {
+      const { thread, items, earlierPosition } = await client.read('t3_thread_read', isThreadDetail, {
         threadId: uri.query,
         limit: 50,
         maxCharsPerItem: 20000,
@@ -436,7 +500,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
       const earlier = earlierPosition != null ? '*(older messages: open in T3)*\n\n' : '';
       return `# ${thread.title}\n\n${thread.status} · ${thread.model}${waiting}\n\n${earlier}${messages.join('\n\n')}\n`;
     } catch (err) {
-      return `Couldn't read this thread: ${(err as Error).message}\n`;
+      return `Couldn't read this thread: ${toError(err).message}\n`;
     }
   }
 
@@ -469,10 +533,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
     }
     let cursor: unknown;
     do {
-      const page = await client.call<{ projects: Project[]; nextCursor: unknown }>(
-        't3_project_list',
-        cursor == null ? {} : { cursor }
-      );
+      const page: ProjectPage = await client.read('t3_project_list', isProjectPage, cursor == null ? {} : { cursor });
       const match = page.projects.find((p) => samePath(p.workspaceRoot, folder));
       if (match) {
         return match;
@@ -483,9 +544,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   }
 
   private async pickModel(client: McpClient): Promise<ModelSelection | undefined> {
-    const { providers } = await client.call<{
-      providers: { providerInstanceId: string; displayName: string; models: { id: string; label?: string }[] }[];
-    }>('orchestrator_capabilities');
+    const { providers } = await client.read('orchestrator_capabilities', isCapabilities);
     const choices = providers.flatMap((provider) =>
       provider.models.map((model) => ({
         label: model.label ?? model.id,
@@ -523,7 +582,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
     if (this.noQuestion.get(thread.threadId) === thread.updatedAt) {
       return undefined;
     }
-    const { requestIds } = await client.call<{ requestIds: string[] }>('t3_pending_request', {
+    const { requestIds } = await client.read('t3_pending_request', isRequestList, {
       action: 'list',
       threadId: thread.threadId,
     });
@@ -535,12 +594,12 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   }
 
   private async needs(client: McpClient, threadId: string): Promise<Thread['needs']> {
-    const { thread } = await client.call<ThreadDetail>('t3_thread_read', { threadId, limit: 1, maxCharsPerItem: 1 });
+    const { thread } = await client.read('t3_thread_read', isThreadDetail, { threadId, limit: 1, maxCharsPerItem: 1 });
     if (!thread.pendingRequestCount) {
       return undefined;
     }
     // Questions are listed here; permission requests are not.
-    const { requestIds } = await client.call<{ requestIds: string[] }>('t3_pending_request', { action: 'list', threadId });
+    const { requestIds } = await client.read('t3_pending_request', isRequestList, { action: 'list', threadId });
     return requestIds.length ? 'answer' : 'approval';
   }
 }
@@ -551,10 +610,10 @@ function canBeWaiting(status: Status): boolean {
 }
 
 async function openQuestions(client: McpClient, threadId: string): Promise<Question[]> {
-  const { requestIds } = await client.call<{ requestIds: string[] }>('t3_pending_request', { action: 'list', threadId });
+  const { requestIds } = await client.read('t3_pending_request', isRequestList, { action: 'list', threadId });
   const requests = await Promise.all(
     requestIds.map((requestId) =>
-      client.call<{ questions: Question[] }>('t3_pending_request', { action: 'read', threadId, requestId })
+      client.read('t3_pending_request', isQuestionList, { action: 'read', threadId, requestId })
     )
   );
   return requests.flatMap((request) => request.questions);
@@ -575,7 +634,7 @@ async function ask(question: Question): Promise<string | string[] | undefined> {
   if (!options.length) {
     return type();
   }
-  const other = { label: 'Type another answer…', detail: '', value: undefined as string | undefined };
+  const other: { label: string; detail?: string; value?: string } = { label: 'Type another answer…', detail: '' };
   const items = question.allowCustomAnswer ? [...options, other] : options;
   const settings = { title, placeHolder: question.question, ignoreFocusOut: true };
   if (question.multiSelect) {
@@ -599,7 +658,7 @@ export async function serverKey(base: string): Promise<string> {
     return base;
   }
   const response = await fetch(new URL('/.well-known/t3/environment', base), { signal: AbortSignal.timeout(3000) });
-  const { environmentId } = (await response.json()) as { environmentId?: string };
+  const environmentId = textOf(record(await response.json()).environmentId);
   return environmentId ? `env:${environmentId}` : base;
 }
 

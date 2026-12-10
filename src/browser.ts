@@ -41,8 +41,8 @@ export async function openT3(
       reuseUrlFilter: `${new URL(url).origin}/**`,
     });
   } else {
-    // A Uri would percent-encode the "=" in "#token=…" and break pairing; the string form is passed through.
-    await vscode.env.openExternal(url as unknown as vscode.Uri);
+    // The string form, so "#token=…" arrives as it is (see vscode.d.ts).
+    await vscode.env.openExternal(url);
   }
   if (link) {
     await context.globalState.update(pairedKey, true);

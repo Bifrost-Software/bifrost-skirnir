@@ -3,7 +3,7 @@
 import { createHash, randomBytes } from 'crypto';
 import { createServer, request as httpRequest } from 'http';
 import { request as httpsRequest } from 'https';
-import { AddressInfo } from 'net';
+import { Guard, parseJson, record, text as textOf } from './guards';
 
 const PROTOCOL = '2025-06-18';
 const SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;
@@ -11,6 +11,12 @@ const SIGN_IN_TIMEOUT_MS = 5 * 60 * 1000;
 export interface Token {
   accessToken: string;
   expiresAt: number;
+}
+
+/** A sign-in as it was stored, or undefined when it isn't one. */
+export function parseToken(stored: string): Token | undefined {
+  const { accessToken, expiresAt } = record(parseJson(stored));
+  return typeof accessToken === 'string' && typeof expiresAt === 'number' ? { accessToken, expiresAt } : undefined;
 }
 
 /** The server doesn't accept our token (any more). */
@@ -28,7 +34,7 @@ export async function signIn(
   base: string,
   open: (url: string) => PromiseLike<unknown>,
   /** Maps the listener's address to the one the browser can reach (Remote SSH, WSL). */
-  mapRedirect: (url: string) => PromiseLike<string> = async (url) => url,
+  mapRedirect: (url: string) => PromiseLike<string> = (url) => Promise.resolve(url),
   signal?: AbortSignal
 ): Promise<Token> {
   const state = randomBytes(16).toString('base64url');
@@ -61,7 +67,11 @@ export async function signIn(
   const timer = setTimeout(() => settle({ error: 'timed out waiting for approval' }), SIGN_IN_TIMEOUT_MS);
   signal?.addEventListener('abort', () => settle({ error: 'cancelled' }));
   try {
-    const redirect = await mapRedirect(`http://127.0.0.1:${(listener.address() as AddressInfo).port}/callback`);
+    const bound = listener.address();
+    if (!bound || typeof bound === 'string') {
+      throw new Error("Sign-in couldn't open a port on this machine.");
+    }
+    const redirect = await mapRedirect(`http://127.0.0.1:${bound.port}/callback`);
     const registration = await fetch(new URL('/oauth/mcp/register', base), {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -74,7 +84,10 @@ export async function signIn(
     if (!registration.ok) {
       throw new Error(`T3 refused to register the extension (HTTP ${registration.status}).`);
     }
-    const { client_id: clientId } = (await registration.json()) as { client_id: string };
+    const clientId = textOf(record(await registration.json()).client_id);
+    if (!clientId) {
+      throw new Error("T3 didn't register the extension.");
+    }
 
     const authorize = new URL('/oauth/mcp/authorize', base);
     authorize.search = new URLSearchParams({
@@ -102,17 +115,14 @@ export async function signIn(
       }),
       answer.issuer
     );
-    const token = JSON.parse(exchange.body) as {
-      access_token?: string;
-      expires_in?: number;
-      error?: string;
-      error_description?: string;
-    };
-    if (exchange.status !== 200 || !token.access_token) {
-      const reason = token.error_description ?? token.error;
+    const token = record(parseJson(exchange.body));
+    const accessToken = textOf(token.access_token);
+    if (exchange.status !== 200 || !accessToken) {
+      const reason = textOf(token.error_description) ?? textOf(token.error);
       throw new Error(`T3 didn't issue a token (HTTP ${exchange.status})${reason ? `: ${reason}` : '.'}`);
     }
-    return { accessToken: token.access_token, expiresAt: Date.now() + (token.expires_in ?? 3600) * 1000 };
+    const seconds = typeof token.expires_in === 'number' ? token.expires_in : 3600;
+    return { accessToken, expiresAt: Date.now() + seconds * 1000 };
   } finally {
     clearTimeout(timer);
     listener.close();
@@ -163,24 +173,30 @@ export class McpClient {
     private readonly token: string
   ) {}
 
+  /** Calls one T3 tool and returns its result, checked to be what the caller expects. */
+  async read<T>(name: string, guard: Guard<T>, args: Record<string, unknown> = {}): Promise<T> {
+    const result = await this.call(name, args);
+    if (!guard(result)) {
+      throw new Error(`T3 sent an unexpected reply to ${name}.`);
+    }
+    return result;
+  }
+
   /** Calls one T3 tool and returns its structured result. */
-  async call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  async call(name: string, args: Record<string, unknown> = {}): Promise<unknown> {
     let response = await this.request('tools/call', { name, arguments: args }, await this.open());
     // The server forgets sessions when it restarts.
     if (response.status === 404) {
       this.session = undefined;
       response = await this.request('tools/call', { name, arguments: args }, await this.open());
     }
-    const result = (await readRpc(response)) as {
-      isError?: boolean;
-      structuredContent?: T;
-      content?: { type: string; text?: string }[];
-    };
+    const result = record(await readRpc(response));
     if (result.isError) {
-      const message = errorText(result.content?.[0]?.text);
+      const content: unknown = Array.isArray(result.content) ? result.content[0] : undefined;
+      const message = errorText(textOf(record(content).text));
       throw new Error(message ? explain(message) : `T3 couldn't run ${name}.`);
     }
-    return result.structuredContent as T;
+    return result.structuredContent;
   }
 
   private open(): Promise<string | undefined> {
@@ -230,9 +246,9 @@ async function readRpc(response: Response): Promise<unknown> {
     ? [text]
     : text.split(/\r?\n/).filter((line) => line.startsWith('data:')).map((line) => line.slice(5));
   for (const body of bodies) {
-    const message = JSON.parse(body) as { result?: unknown; error?: { message: string } };
+    const message = record(parseJson(body));
     if (message.error) {
-      throw new Error(message.error.message);
+      throw new Error(textOf(record(message.error).message) ?? 'T3 refused the request.');
     }
     if (message.result !== undefined) {
       return message.result;
@@ -243,7 +259,7 @@ async function readRpc(response: Response): Promise<unknown> {
 
 function errorText(text: string | undefined): string | undefined {
   try {
-    return (JSON.parse(text ?? '') as { message?: string }).message ?? text;
+    return textOf(record(parseJson(text ?? '')).message) ?? text;
   } catch {
     return text;
   }

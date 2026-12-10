@@ -1,5 +1,6 @@
 // The chat tab in the secondary side bar. It holds the connection and the token; the page in
 // media/ only draws what it is sent and reports clicks.
+import { record, text as textOf, toError } from './guards';
 import * as vscode from 'vscode';
 import { randomBytes, randomUUID } from 'crypto';
 import {
@@ -26,7 +27,7 @@ import {
   ThreadState,
   withPromptOptions,
 } from './live';
-import { SignInRequired, Token } from './mcp';
+import { SignInRequired, parseToken } from './mcp';
 import { openT3 } from './browser';
 import { T3Server } from './server';
 import { samePath, serverKey } from './threads';
@@ -96,7 +97,9 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   dispose(): void {
     this.disposed = true;
     this.disconnect();
-    this.disposables.forEach((d) => d.dispose());
+    this.disposables.forEach((d) => {
+      d.dispose();
+    });
   }
 
   resolveWebviewView(view: vscode.WebviewView): void {
@@ -104,7 +107,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     const media = vscode.Uri.joinPath(this.context.extensionUri, 'media');
     view.webview.options = { enableScripts: true, localResourceRoots: [media] };
     view.webview.html = page(view.webview, media);
-    view.webview.onDidReceiveMessage((message) => void this.receive(message));
+    view.webview.onDidReceiveMessage((message: unknown) => void this.receive(pageMessage(message)));
     // Hidden, only the thread list is followed: enough to tell when an agent is waiting.
     view.onDidChangeVisibility(() => {
       if (view.visible) {
@@ -281,7 +284,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         return this.draw();
       }
       const stored = await this.context.secrets.get(await this.secretName(base));
-      const token = stored ? (JSON.parse(stored) as Token) : undefined;
+      const token = stored ? parseToken(stored) : undefined;
       if (!token || token.expiresAt < Date.now()) {
         return this.become({ name: 'connect' });
       }
@@ -324,7 +327,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         this.become({ name: 'connect' });
       } else {
         await this.server.detachIfGone();
-        this.failed(err as Error);
+        this.failed(toError(err));
         this.later();
       }
     } finally {
@@ -428,7 +431,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   /** Messages from the page. Everything is checked against what we hold, not taken on trust. */
-  private async receive(message: { type: string; threadId?: string; requestId?: string; itemId?: string; text?: string; decision?: string; model?: string; access?: string; answers?: unknown; options?: unknown }) {
+  private async receive(message: PageMessage) {
     try {
       const threadId = this.threadId;
       switch (message.type) {
@@ -479,11 +482,11 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         case 'output': {
           const thread = this.thread;
           if (threadId && message.itemId && thread.list().some((i) => i.id === message.itemId && i.outputOmitted)) {
-            const result = (await this.connection?.call('orchestration.getTurnItem', {
+            const result = await this.connection?.call('orchestration.getTurnItem', {
               threadId,
               itemId: message.itemId,
-            })) as { item?: { output?: unknown } } | undefined;
-            thread.keepOutput(message.itemId, result?.item?.output ?? '(no output)');
+            });
+            thread.keepOutput(message.itemId, record(record(result).item).output ?? '(no output)');
             this.draw();
           }
           return;
@@ -539,7 +542,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         }
       }
     } catch (err) {
-      const text = (err as Error).message;
+      const text = toError(err).message;
       this.output.appendLine(`[skirnir] Chat: ${text}`);
       await this.view?.webview.postMessage({ type: 'problem', text });
       // Redraw, so a picker that couldn't be changed shows what the thread really has.
@@ -650,7 +653,10 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     const response = await fetch(new URL('/.well-known/t3/environment', this.base()), {
       signal: AbortSignal.timeout(3000),
     });
-    const { environmentId } = (await response.json()) as { environmentId: string };
+    const environmentId = textOf(record(await response.json()).environmentId);
+    if (!environmentId) {
+      throw new Error("T3 didn't say which environment it is.");
+    }
     return `/${environmentId}/${encodeURIComponent(threadId)}`;
   }
 
@@ -745,11 +751,41 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 }
 
+interface PageMessage {
+  readonly type: string;
+  readonly threadId?: string;
+  readonly requestId?: string;
+  readonly itemId?: string;
+  readonly text?: string;
+  readonly decision?: string;
+  readonly model?: string;
+  readonly access?: string;
+  readonly answers?: unknown;
+  readonly options?: unknown;
+}
+
+/** What the chat page sent, keeping only fields of the expected kind. */
+function pageMessage(value: unknown): PageMessage {
+  const message = record(value);
+  return {
+    type: textOf(message.type) ?? '',
+    threadId: textOf(message.threadId),
+    requestId: textOf(message.requestId),
+    itemId: textOf(message.itemId),
+    text: textOf(message.text),
+    decision: textOf(message.decision),
+    model: textOf(message.model),
+    access: textOf(message.access),
+    answers: message.answers,
+    options: message.options,
+  };
+}
+
 /** The page's answers to these questions: text, or a list for multiple choice. */
 function answersFor(questions: Question[], given: unknown): Record<string, string | string[]> {
   const answers: Record<string, string | string[]> = {};
   for (const question of questions) {
-    const value = (given as Record<string, unknown> | undefined)?.[question.id];
+    const value = record(given)[question.id];
     const texts = (Array.isArray(value) ? value : [value]).filter((v): v is string => typeof v === 'string' && v.trim() !== '');
     if (texts.length) {
       answers[question.id] = question.multiSelect ? texts : texts[0];

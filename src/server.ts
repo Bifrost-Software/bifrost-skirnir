@@ -1,3 +1,4 @@
+import { parseJson, record, text as textOf, toError } from './guards';
 import * as vscode from 'vscode';
 import { spawn, exec, execFile, ChildProcess } from 'child_process';
 import { existsSync, readFileSync } from 'fs';
@@ -152,7 +153,7 @@ export class T3Server implements vscode.Disposable {
       exec(command, { cwd: workspaceFolder(), env: childEnv(), windowsHide: true, timeout: 60_000 }, (err, stdout) => {
         // The output holds the code, so it is never logged.
         try {
-          const { credential } = JSON.parse(stdout.slice(stdout.indexOf('{'))) as { credential?: string };
+          const credential = textOf(record(parseJson(stdout.slice(stdout.indexOf('{')))).credential);
           if (credential) {
             resolve(credential);
             return;
@@ -235,9 +236,9 @@ export class T3Server implements vscode.Disposable {
       await this.addWorkspaceProject();
       return address;
     } catch (err) {
-      const message = `A T3 server is already running, but pairing with it failed: ${(err as Error).message}`;
+      const message = `A T3 server is already running, but pairing with it failed: ${toError(err).message}`;
       this.setState('error', undefined, message);
-      throw new Error(message);
+      throw new Error(message, { cause: err });
     }
   }
 
@@ -436,7 +437,11 @@ function childEnv(): NodeJS.ProcessEnv {
 async function findRunningServer(): Promise<string | undefined> {
   const home = process.env.T3CODE_HOME?.trim() || join(homedir(), '.t3');
   try {
-    const { origin } = JSON.parse(readFileSync(join(home, 'userdata', 'server-runtime.json'), 'utf8'));
+    const runtime = readFileSync(join(home, 'userdata', 'server-runtime.json'), 'utf8');
+    const origin = textOf(record(parseJson(runtime)).origin);
+    if (!origin) {
+      return undefined;
+    }
     const response = await fetch(new URL('/.well-known/t3/environment', origin), { signal: AbortSignal.timeout(3000) });
     return response.ok ? origin : undefined;
   } catch {
@@ -455,7 +460,12 @@ async function isReachable(url: string): Promise<boolean> {
 
 function killTree(proc: ChildProcess): Promise<void> {
   return new Promise((resolve) => {
-    const pid = proc.pid!;
+    const { pid } = proc;
+    if (pid === undefined) {
+      // It never started.
+      resolve();
+      return;
+    }
     const done = () => resolve();
     proc.once('exit', done);
     setTimeout(done, 5000);
