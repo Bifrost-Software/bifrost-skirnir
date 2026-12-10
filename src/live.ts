@@ -10,6 +10,18 @@ export const SCOPES = 'orchestration:read orchestration:operate';
 const PROTOCOL = '2';
 const PING_MS = 10_000;
 const CALL_TIMEOUT_MS = 30_000;
+/** T3's own limits for one message. */
+export const MAX_ATTACHMENTS = 100;
+export const MAX_FILE_BYTES = 50 * 1024 * 1024;
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const IMAGE_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+};
+const FILE_TYPES: Record<string, string> = { pdf: 'application/pdf', json: 'application/json', zip: 'application/zip' };
 const ACTIVE_RUN = ['preparing', 'queued', 'starting', 'running', 'waiting'];
 
 /** Trades a one-time pairing code for a token limited to SCOPES. */
@@ -35,6 +47,23 @@ export async function exchangePairing(base: string, credential: string, label: s
   return { accessToken: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000 };
 }
 
+export interface Attachment {
+  type: 'image' | 'file';
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+/** Whether T3 treats a file as an image, and the type to declare for it. */
+export function describeFile(name: string): { type: 'image' | 'file'; mimeType: string } {
+  const extension = name.slice(name.lastIndexOf('.') + 1).toLowerCase();
+  const image = IMAGE_TYPES[extension];
+  return image
+    ? { type: 'image', mimeType: image }
+    : { type: 'file', mimeType: FILE_TYPES[extension] ?? 'text/plain' };
+}
+
 interface Waiting {
   resolve(value: unknown): void;
   reject(error: Error): void;
@@ -50,6 +79,7 @@ export class LiveConnection {
 
   private constructor(
     private readonly socket: WebSocket,
+    private readonly base: string,
     onClose: () => void
   ) {
     socket.onmessage = (event) => this.receive(String(event.data));
@@ -98,7 +128,7 @@ export class LiveConnection {
         reject(new Error("T3 refused the live connection. This version of T3 may not match Skírnir's chat."));
       };
     });
-    return new LiveConnection(socket, onClose);
+    return new LiveConnection(socket, base, onClose);
   }
 
   /** Runs one request and returns its result. */
@@ -131,6 +161,25 @@ export class LiveConnection {
   /** Sends one orchestration command, such as a message or an approval. */
   command(command: { type: string; threadId: string } & Record<string, unknown>): Promise<unknown> {
     return this.call('orchestration.dispatchCommand', { commandId: randomUUID(), ...command });
+  }
+
+  /** Stores a file in T3, and returns how a message refers to it. */
+  async upload(name: string, bytes: Uint8Array): Promise<Attachment> {
+    const described = { ...describeFile(name), name: name.slice(-255), sizeBytes: bytes.byteLength };
+    const { attachmentId, relativeUrl } = (await this.call('attachments.createUploadUrl', described)) as {
+      attachmentId: string;
+      relativeUrl: string;
+    };
+    const response = await fetch(new URL(relativeUrl, this.base), {
+      method: 'POST',
+      headers: { 'content-type': described.mimeType },
+      body: bytes,
+      signal: AbortSignal.timeout(5 * 60_000),
+    });
+    if (!response.ok) {
+      throw new Error(`T3 didn't take ${name} (HTTP ${response.status}).`);
+    }
+    return { ...described, id: attachmentId };
   }
 
   close(): void {
@@ -324,6 +373,7 @@ export interface Item {
   prompt?: string;
   reason?: string;
   questions?: { question: string }[];
+  attachments?: { name: string }[];
 }
 
 interface Run {

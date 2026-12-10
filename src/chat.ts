@@ -4,9 +4,14 @@ import * as vscode from 'vscode';
 import { randomBytes, randomUUID } from 'crypto';
 import {
   ACCESS,
+  Attachment,
+  describeFile,
   exchangePairing,
   Item,
   LiveConnection,
+  MAX_ATTACHMENTS,
+  MAX_FILE_BYTES,
+  MAX_IMAGE_BYTES,
   Model,
   ModelSelection,
   modelsFrom,
@@ -31,6 +36,9 @@ const CHOICE = 'chatChoice';
 
 type Choice = ModelSelection & { access: string };
 
+/** Something to go with the next message: a file to upload, or selected code to quote. */
+type Pending = { id: string; label: string } & ({ file: vscode.Uri } | { quote: string });
+
 type Screen =
   | { name: 'stopped' | 'connect' | 'noProject' | 'connecting' }
   | { name: 'error'; message: string }
@@ -43,6 +51,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   private thread = new ThreadState();
   private threadId?: string;
   private models: Model[] = [];
+  private pending: Pending[] = [];
   /** A thread just started here, which the list may not show yet. */
   private launched?: string;
   private leaveThread?: () => void;
@@ -61,6 +70,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       vscode.window.registerWebviewViewProvider('skirnir.chat', this),
       server.onDidChange(() => void this.open()),
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
+        this.pending = [];
         this.show(undefined);
         this.draw();
       })
@@ -83,6 +93,83 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       this.view = undefined;
       this.disconnect();
     });
+  }
+
+  /** From the editor or explorer menu: the selected code, or whole files, for the next message. */
+  async add(uri?: vscode.Uri, uris?: vscode.Uri[]): Promise<void> {
+    const editor = vscode.window.activeTextEditor;
+    const selected =
+      editor && !editor.selection.isEmpty && (!uri || uri.toString() === editor.document.uri.toString());
+    if (selected && (uris?.length ?? 0) < 2) {
+      this.addSelection();
+    } else {
+      const files = uris?.length ? uris : [uri ?? editor?.document.uri].filter((u) => u !== undefined);
+      if (!files.length) {
+        throw new Error('Open a file or select some code first.');
+      }
+      await this.addFiles(files);
+    }
+    await vscode.commands.executeCommand('skirnir.chat.focus');
+  }
+
+  private addSelection(): void {
+    const editor = vscode.window.activeTextEditor;
+    if (!editor || editor.selection.isEmpty) {
+      throw new Error('Select some code in the editor first.');
+    }
+    const path = vscode.workspace.asRelativePath(editor.document.uri, false);
+    const { start, end } = editor.selection;
+    // A selection ending at the start of a line doesn't include that line.
+    const last = end.character === 0 && end.line > start.line ? end.line : end.line + 1;
+    const text = editor.document.getText(editor.selection).replace(/\r?\n$/, '');
+    const one = last === start.line + 1;
+    const lines = one ? `${last}` : `${start.line + 1}-${last}`;
+    // A fence longer than any in the selection, so the code can't close it early.
+    const fence = '`'.repeat(Math.max(3, ...(text.match(/`+/g) ?? []).map((run) => run.length + 1)));
+    this.keep({
+      id: randomUUID(),
+      label: `${path}:${lines}`,
+      quote: `From ${path}, line${one ? '' : 's'} ${lines}:\n${fence}\n${text}\n${fence}`,
+    });
+  }
+
+  private async addFiles(files: vscode.Uri[]): Promise<void> {
+    for (const file of files) {
+      const name = file.path.slice(file.path.lastIndexOf('/') + 1);
+      const { type, size } = await vscode.workspace.fs.stat(file);
+      const limit = describeFile(name).type === 'image' ? MAX_IMAGE_BYTES : MAX_FILE_BYTES;
+      if (type & vscode.FileType.Directory) {
+        throw new Error(`${name} is a folder. Attach files one by one.`);
+      }
+      if (!size || size > limit) {
+        throw new Error(size ? `${name} is over T3's limit of ${limit / 1024 / 1024} MB.` : `${name} is empty.`);
+      }
+      if (!this.pending.some((p) => 'file' in p && p.file.toString() === file.toString())) {
+        this.keep({ id: randomUUID(), label: name, file });
+      }
+    }
+  }
+
+  private keep(item: Pending): void {
+    if (this.pending.length >= MAX_ATTACHMENTS) {
+      throw new Error(`A message can carry ${MAX_ATTACHMENTS} attachments at most.`);
+    }
+    this.pending.push(item);
+    this.draw();
+  }
+
+  /** The message to send: the typed text with its quotes, and the files uploaded. */
+  private async compose(connection: LiveConnection, typed: string) {
+    const going = [...this.pending];
+    const quotes = going.flatMap((p) => ('quote' in p ? [p.quote] : []));
+    const attachments: Attachment[] = [];
+    for (const item of going) {
+      if ('file' in item) {
+        attachments.push(await connection.upload(item.label, await vscode.workspace.fs.readFile(item.file)));
+      }
+    }
+    const text = [typed, ...quotes].filter(Boolean).join('\n\n');
+    return { text, attachments, sent: () => (this.pending = this.pending.filter((p) => !going.includes(p))) };
   }
 
   /** Removes the stored sign-in. The access itself is revoked in T3's settings. */
@@ -291,13 +378,14 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         case 'openInT3':
           return await openT3(this.context, this.server, threadId ? { path: await this.threadPath(threadId) } : {});
         case 'send': {
-          const text = message.text?.trim();
-          if (!text || !this.connection) {
+          const typed = message.text?.trim() ?? '';
+          if ((!typed && !this.pending.length) || !this.connection) {
             throw new Error('Not connected to T3, so nothing was sent.');
           }
           if (!threadId) {
-            return await this.launch(this.connection, text, message.model, message.access);
+            return await this.launch(this.connection, typed, message.model, message.access);
           }
+          const { text, attachments, sent } = await this.compose(this.connection, typed);
           await this.connection.command({
             type: 'message.dispatch',
             createdBy: 'user',
@@ -305,9 +393,11 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
             threadId,
             messageId: randomUUID(),
             text,
-            attachments: [],
+            attachments,
             dispatchMode: { type: this.thread.activeRunId ? 'queue_after_active' : 'start_immediately' },
           });
+          sent();
+          this.draw();
           return await this.view?.webview.postMessage({ type: 'sent' });
         }
         case 'output': {
@@ -327,6 +417,20 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
             await this.change(threadId, message.model, message.access);
           }
           return;
+        case 'attachFile': {
+          const files = await vscode.window.showOpenDialog({
+            title: 'Attach to the next message',
+            openLabel: 'Attach',
+            canSelectMany: true,
+            defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
+          });
+          return files && (await this.addFiles(files));
+        }
+        case 'attachSelection':
+          return this.addSelection();
+        case 'detach':
+          this.pending = this.pending.filter((p) => p.id !== message.itemId);
+          return this.draw();
         case 'stop': {
           const runId = this.thread.activeRunId;
           if (threadId && runId) {
@@ -358,7 +462,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   /** Starts a thread in the open folder with its first message. */
-  private async launch(connection: LiveConnection, text: string, model?: string, access?: string): Promise<void> {
+  private async launch(connection: LiveConnection, typed: string, model?: string, access?: string): Promise<void> {
     const project = this.project();
     const chosen = this.models.find((m) => modelKey(m) === model);
     if (!project || !chosen || !ACCESS.some((a) => a.value === access)) {
@@ -366,19 +470,22 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     }
     const modelSelection = { instanceId: chosen.instanceId, model: chosen.model };
     await this.context.workspaceState.update(CHOICE, { ...modelSelection, access });
+    const first = typed.split('\n')[0] || this.pending[0]?.label || 'New thread';
+    const { text, attachments, sent } = await this.compose(connection, typed);
     const threadId = randomUUID();
     await connection.call('orchestration.launchThread', {
       commandId: randomUUID(),
       threadId,
       projectId: project.id,
-      title: text.split('\n')[0].slice(0, 80),
+      title: first.slice(0, 80),
       generateTitle: true,
       modelSelection,
       runtimeMode: access,
       interactionMode: 'default',
       workspaceStrategy: { type: 'root' },
-      initialMessage: { messageId: randomUUID(), text, attachments: [] },
+      initialMessage: { messageId: randomUUID(), text, attachments },
     });
+    sent();
     await this.view?.webview.postMessage({ type: 'sent' });
     this.launched = threadId;
     this.show(threadId);
@@ -495,6 +602,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       })),
       threadId: this.threadId,
       picker: this.picker(threads),
+      pending: this.pending.map(({ id, label }) => ({ id, label })),
       loading: Boolean(this.threadId) && !this.thread.loaded,
       working: Boolean(this.threadId && this.thread.activeRunId),
       earlier: items.length > SHOWN_ITEMS,
@@ -531,6 +639,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       requestKind: item.requestKind,
       prompt: item.prompt,
       reason: item.reason,
+      files: item.attachments?.map((a) => a.name),
       // T3 can go on listing a request as waiting after its run was stopped.
       pending: Boolean(item.requestId && this.thread.isPending(item.requestId)) && !['completed', 'cancelled', 'failed'].includes(item.status),
     };
@@ -562,12 +671,15 @@ function page(webview: vscode.Webview, media: vscode.Uri): string {
 <main id="log" aria-live="polite"></main>
 <p id="problem" role="alert" hidden></p>
 <footer id="composer" hidden>
+  <div id="chips" hidden></div>
   <textarea id="input" rows="3"></textarea>
   <div id="picker" class="row" hidden>
     <select id="model" aria-label="Model"></select>
     <select id="access" aria-label="Access" title="What the agent may do without asking"></select>
   </div>
   <div class="row">
+    <button id="addFile" class="quiet" title="Attach files">＋ File</button>
+    <button id="addSelection" class="quiet" title="Attach the code selected in the editor">＋ Selection</button>
     <span id="working" hidden>Working…</span>
     <button id="stop" class="quiet" hidden>Stop</button>
     <button id="send">Send</button>

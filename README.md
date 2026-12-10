@@ -16,7 +16,7 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.4.1.vsix
+code --install-extension skirnir-0.4.2.vsix
 ```
 
 ## Chat tab
@@ -27,7 +27,9 @@ Click **Connect** once. Skírnir pairs with T3 asking for two permissions only: 
 
 The tab uses the interface of T3's own app, which isn't documented. A T3 update can break it; the threads view and T3's page keep working if it does.
 
-Not in the chat yet: model options such as reasoning effort, attaching files, and answering the agent's questions (the card opens T3).
+**＋ File** attaches files to the next message (images up to 10 MB, others up to 50 MB), and **＋ Selection** quotes the code selected in the editor, with its file and line numbers. **Add to Skírnir Chat** on the editor and explorer right-click menus does the same. Attachments wait above the box until you send or remove them.
+
+Not in the chat yet: model options such as reasoning effort, pasting or dropping images, and answering the agent's questions (the card opens T3).
 
 ## Threads view
 

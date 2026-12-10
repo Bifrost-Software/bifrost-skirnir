@@ -78,6 +78,10 @@ export function activate(context: vscode.ExtensionContext): void {
     threads,
     chat,
     vscode.commands.registerCommand('skirnir.disconnectChat', withErrors(() => chat.forget())),
+    vscode.commands.registerCommand(
+      'skirnir.addToChat',
+      withErrors((uri?: vscode.Uri, uris?: vscode.Uri[]) => chat.add(uri, uris))
+    ),
     vscode.commands.registerCommand('skirnir.signIn', withErrors(() => threads.signIn())),
     vscode.commands.registerCommand('skirnir.signOut', withErrors(() => threads.signOut())),
     vscode.commands.registerCommand('skirnir.refreshThreads', withErrors(() => threads.refresh())),

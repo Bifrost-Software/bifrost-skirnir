@@ -16,6 +16,7 @@
   const answered = new Set();
   let threadId;
   let sending = false;
+  let hasPending = false;
 
   const post = (type, more) => vscode.postMessage({ type, ...more });
 
@@ -102,6 +103,7 @@
       case 'user_message': {
         const node = el('div', 'user');
         node.append(el('div', 'text', item.text ?? ''));
+        for (const name of item.files ?? []) node.append(el('div', 'muted', `Attached: ${name}`));
         return node;
       }
       case 'assistant_message':
@@ -251,6 +253,20 @@
     }
   }
 
+  /** What goes with the next message, each removable. */
+  function drawChips(pending) {
+    const chips = byId('chips');
+    chips.hidden = !pending.length;
+    chips.replaceChildren(
+      ...pending.map((item) => {
+        const chip = button(`${item.label} ✕`, () => post('detach', { itemId: item.id }), 'quiet chip');
+        chip.title = `Remove ${item.label}`;
+        return chip;
+      })
+    );
+    hasPending = pending.length > 0;
+  }
+
   function render(state) {
     const chat = state.screen.name === 'chat';
     bar.hidden = !chat;
@@ -288,6 +304,7 @@
     input.placeholder = state.threadId
       ? 'Reply (Enter to send, Shift+Enter for a new line)'
       : 'What should the agent do? (Enter to start)';
+    drawChips(state.pending);
     if (state.picker) drawChoices(state.picker, state.threadId ?? '');
 
     if (!state.threadId) {
@@ -307,7 +324,7 @@
   }
 
   function send() {
-    if (sending || !input.value.trim()) return;
+    if (sending || (!input.value.trim() && !hasPending)) return;
     sending = true;
     problem.hidden = true;
     post('send', { text: input.value, model: model.value, access: access.value });
@@ -323,6 +340,8 @@
   });
   byId('open').addEventListener('click', () => post('openInT3'));
   byId('send').addEventListener('click', send);
+  byId('addFile').addEventListener('click', () => post('attachFile'));
+  byId('addSelection').addEventListener('click', () => post('attachSelection'));
   byId('stop').addEventListener('click', () => post('stop'));
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {

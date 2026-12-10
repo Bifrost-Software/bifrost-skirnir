@@ -2,7 +2,7 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: a chat tab and your threads, and T3's own page in VS Code's browser.",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "publisher": "milovanloon",
   "repository": {
     "type": "git",
@@ -66,6 +66,11 @@
       {
         "command": "skirnir.signOut",
         "title": "Sign Out of Threads View",
+        "category": "Skírnir"
+      },
+      {
+        "command": "skirnir.addToChat",
+        "title": "Add to Skírnir Chat",
         "category": "Skírnir"
       },
       {
@@ -275,12 +280,22 @@
       ],
       "editor/context": [
         {
+          "command": "skirnir.addToChat",
+          "when": "resourceScheme == file",
+          "group": "9_t3@0"
+        },
+        {
           "command": "skirnir.sendToThread",
           "when": "editorHasSelection && resourceScheme == file",
           "group": "9_t3@1"
         }
       ],
       "explorer/context": [
+        {
+          "command": "skirnir.addToChat",
+          "when": "!explorerResourceIsFolder",
+          "group": "9_t3@0"
+        },
         {
           "command": "skirnir.sendToThread",
           "when": "!explorerResourceIsFolder",
