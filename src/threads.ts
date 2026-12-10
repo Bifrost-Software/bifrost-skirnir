@@ -70,6 +70,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
 
   private threads: Thread[] = [];
   private client?: McpClient;
+  private lastNote?: string;
   private project?: Project;
   private timer?: NodeJS.Timeout;
   private refreshing?: Promise<void>;
@@ -159,6 +160,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
       }
     } catch (err) {
       if (err instanceof SignInRequired) {
+        this.note('T3 rejected the stored sign-in (HTTP 401), so it is removed.');
         await this.forgetToken();
         this.show('signedOut');
         return;
@@ -188,6 +190,14 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
     clearTimeout(this.timer);
   }
 
+  /** Logs what happens to the sign-in. The view refreshes every few seconds, so repeats are left out. */
+  private note(message: string): void {
+    if (message !== this.lastNote) {
+      this.lastNote = message;
+      this.output.appendLine(`[skirnir] ${new Date().toISOString()} ${message}`);
+    }
+  }
+
   /** A signed-in client for the running server, or nothing if there is no server or no token. */
   private async connect(): Promise<McpClient | undefined> {
     const base = this.server.url && new URL(this.server.url).origin;
@@ -198,10 +208,16 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
     const stored = await this.context.secrets.get(secretKey(base));
     const token = stored ? (JSON.parse(stored) as Token) : undefined;
     if (!token || token.expiresAt < Date.now()) {
+      this.note(
+        token
+          ? `The sign-in for ${base} expired on ${new Date(token.expiresAt).toISOString()}.`
+          : `No sign-in is stored for ${base}.`
+      );
       this.client = undefined;
       this.show('signedOut');
       return undefined;
     }
+    this.note(`Using the stored sign-in for ${base}.`);
     if (this.client?.base !== base) {
       this.client = new McpClient(base, token.accessToken);
     }
@@ -231,11 +247,13 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
       }
     );
     await this.context.secrets.store(secretKey(base), JSON.stringify(token));
+    this.note(`Signed in to ${base}.`);
     this.client = undefined;
     await this.refresh();
   }
 
   async signOut(): Promise<void> {
+    this.note('Signed out on request.');
     await this.forgetToken();
     await this.refresh();
     void vscode.window.showInformationMessage(
