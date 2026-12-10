@@ -94,6 +94,12 @@ summary {
   border: 1px solid var(--vscode-inputValidation-warningBorder, var(--vscode-widget-border));
   border-radius: 6px;
 }
+.warning {
+  margin: 4px 0;
+  color: var(--vscode-editorWarning-foreground);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+}
 .approval fieldset {
   min-width: 0;
   margin: 8px 0;
@@ -128,7 +134,7 @@ summary {
 }
 /* Narrow enough that all buttons fit on one line in a default side bar. */
 .row button {
-  padding-inline: 8px;
+  padding-inline: 6px;
 }
 #addSelection {
   margin-right: auto;

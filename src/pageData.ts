@@ -1,9 +1,45 @@
 // What passes between the extension and the chat page.
 // No VS Code imports, so it can be run and tested with plain Node.
-import { record, text as textOf } from './guards';
+import { hasStrings, listOf, record, text as textOf } from './guards';
 import { Item, Question } from './live';
 
 const SHOWN_CHARS = 20_000;
+
+/** The answers T3 accepts to an approval request. */
+const DECISIONS = ['accept', 'acceptForSession', 'acceptAlways', 'decline', 'cancel'];
+
+export interface ApprovalChoice {
+  readonly decision: string;
+  readonly label: string;
+  /** Something T3 wants known before this is chosen. */
+  readonly warning?: string;
+}
+
+/** What T3's own page offers when a request names no choices, less its Cancel: the chat has Stop. */
+const USUAL_CHOICES: readonly ApprovalChoice[] = [
+  { decision: 'decline', label: 'Deny' },
+  { decision: 'acceptForSession', label: 'Allow this session' },
+  { decision: 'accept', label: 'Approve' },
+];
+
+function isChoice(value: unknown): value is ApprovalChoice {
+  return hasStrings(value, 'decision', 'label') && DECISIONS.includes(value.decision);
+}
+
+/** The choices for an approval request, with approving once last, where the main button goes. */
+export function approvalChoices(item: Item): readonly ApprovalChoice[] {
+  if (!Array.isArray(item.options)) {
+    return USUAL_CHOICES;
+  }
+  const offered = listOf(item.options, isChoice).map(({ decision, label, warning }) => ({
+    decision,
+    label,
+    warning: textOf(warning),
+  }));
+  // A list with nothing usable in it still has to leave a way out, and never a way to approve.
+  const choices = offered.length ? offered : USUAL_CHOICES.slice(0, 1);
+  return [...choices].sort((a, b) => Number(a.decision === 'accept') - Number(b.decision === 'accept'));
+}
 
 export interface PageMessage {
   readonly type: string;
@@ -92,6 +128,7 @@ export type PageItem = Pick<
   readonly steps?: string;
   readonly answers?: NonNullable<Item['questionAnswer']>['answers'];
   readonly files?: readonly string[];
+  readonly choices?: readonly ApprovalChoice[];
   readonly isPending: boolean;
 };
 
@@ -125,6 +162,7 @@ export function itemForPage(item: Item, isRequestOpen: boolean): PageItem {
     prompt: item.prompt,
     reason: item.reason,
     files: item.attachments?.map((a) => a.name),
+    choices: item.type === 'approval_request' ? approvalChoices(item) : undefined,
     isPending: isRequestOpen && !closed.includes(item.status),
   };
 }

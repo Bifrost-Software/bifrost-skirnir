@@ -22,7 +22,7 @@ import {
   withPromptOptions,
 } from './live';
 import { SignInRequired, parseToken, Token } from './mcp';
-import { answersFor, itemForPage, PageMessage, pageMessage } from './pageData';
+import { answersFor, approvalChoices, itemForPage, PageMessage, pageMessage } from './pageData';
 import { T3Server } from './server';
 import { samePath, serverKey } from './threads';
 
@@ -529,9 +529,10 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
 
   private async handleDecision(message: PageMessage): Promise<void> {
     const { threadId, requestId } = this.waitingRequest(message, 'request');
-    const { decision } = message;
-    if (decision !== 'accept' && decision !== 'decline') {
-      return;
+    const asked = this.thread.list().find((i) => i.type === 'approval_request' && i.requestId === requestId);
+    const decision = asked && approvalChoices(asked).find((c) => c.decision === message.decision)?.decision;
+    if (!decision) {
+      throw new Error("That choice isn't offered for this request.");
     }
     this.output.appendLine(`[skirnir] Chat: ${decision} in thread ${threadId}.`);
     await this.connection?.command({ type: 'runtime-request.respond', threadId, requestId, decision });

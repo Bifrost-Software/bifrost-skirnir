@@ -86,6 +86,22 @@
     return /(?:pwsh|powershell|bash|zsh|sh|cmd)(?:\.exe)?"?\s+(?:-Command|-lc|-c|\/c)\s+(['"]?)(.+)\1$/i.exec(first)?.[2] ?? first;
   }
 
+  /** One button per choice; approving once is the main one. */
+  function choiceRow(item) {
+    const row = el('div', 'row');
+    const handleDecision = (decision) => () => {
+      answered.add(item.requestId);
+      row.querySelectorAll('button').forEach((b) => (b.disabled = true));
+      post('decide', { threadId, requestId: item.requestId, decision });
+    };
+    for (const { decision, label, warning } of item.choices) {
+      const node = button(plain(label), handleDecision(decision), decision === 'accept' ? undefined : 'quiet');
+      if (warning) node.title = plain(warning);
+      row.append(node);
+    }
+    return row;
+  }
+
   function approval(item) {
     if (!item.isPending) {
       const outcome = item.status === 'completed' ? 'approved' : item.status === 'cancelled' ? 'not approved' : item.status;
@@ -95,18 +111,15 @@
     card.append(el('strong', undefined, `Approval needed: ${item.requestKind ?? 'action'}`));
     if (item.reason) card.append(el('div', 'text', plain(item.reason)));
     if (item.prompt) card.append(el('pre', undefined, plain(item.prompt)));
-    if (!answered.has(item.requestId)) {
-      const row = el('div', 'row');
-      const handleDecision = (decision) => () => {
-        answered.add(item.requestId);
-        row.querySelectorAll('button').forEach((b) => (b.disabled = true));
-        post('decide', { threadId, requestId: item.requestId, decision });
-      };
-      row.append(button('Deny', handleDecision('decline'), 'quiet'), button('Approve', handleDecision('accept')));
-      card.append(row);
-    } else {
+    if (answered.has(item.requestId)) {
       card.append(el('div', 'muted', 'Answer sent…'));
+      return card;
     }
+    // Warnings are shown, not only on hover.
+    for (const { label, warning } of item.choices) {
+      if (warning) card.append(el('div', 'warning', plain(`${label}: ${warning}`)));
+    }
+    card.append(choiceRow(item));
     return card;
   }
 

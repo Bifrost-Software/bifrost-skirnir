@@ -449,6 +449,8 @@ export interface Item {
   readonly requestKind?: string;
   readonly prompt?: string;
   readonly reason?: string;
+  /** approval_request: the answers T3 offers, when it names them. */
+  readonly options?: unknown;
   readonly questions?: readonly Question[];
   /** Set once a question is answered, keyed by question id. */
   readonly questionAnswer?: { answers: Record<string, unknown> };
