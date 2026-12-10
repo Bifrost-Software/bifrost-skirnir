@@ -71,6 +71,8 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   private threads: Thread[] = [];
   private client?: McpClient;
   private lastNote?: string;
+  /** The folder this view already tried to add as a T3 project. */
+  private addedFolder?: string;
   private project?: Project;
   private timer?: NodeJS.Timeout;
   private refreshing?: Promise<void>;
@@ -126,11 +128,19 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
 
   private async load(): Promise<void> {
     try {
+      await this.server.attach();
       const client = await this.connect();
       if (!client) {
         return;
       }
       this.project = await this.findProject(client);
+      // Only once someone is looking: a window where Skírnir goes unused adds nothing to T3.
+      const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+      if (!this.project && folder && this.view.visible && this.addedFolder !== folder) {
+        this.addedFolder = folder;
+        await this.server.addWorkspaceProject();
+        this.project = await this.findProject(client);
+      }
       if (!this.project) {
         this.show('noProject');
         return;
@@ -163,6 +173,10 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
         this.note('T3 rejected the stored sign-in (HTTP 401), so it is removed.');
         await this.forgetToken();
         this.show('signedOut');
+        return;
+      }
+      if (await this.server.detachIfGone()) {
+        this.show('stopped');
         return;
       }
       this.output.appendLine(`[skirnir] Couldn't load threads: ${(err as Error).message}`);

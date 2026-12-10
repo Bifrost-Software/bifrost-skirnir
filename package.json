@@ -2,7 +2,7 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: your threads in the activity bar, and T3's own page in VS Code's browser.",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "publisher": "milovanloon",
   "license": "MIT",
   "engines": {
@@ -183,7 +183,7 @@
       {
         "view": "skirnir.threads",
         "contents": "T3 is not running.\n[Start T3](command:skirnir.startServer)",
-        "when": "!skirnir.view || skirnir.view == stopped"
+        "when": "skirnir.view == stopped"
       },
       {
         "view": "skirnir.threads",

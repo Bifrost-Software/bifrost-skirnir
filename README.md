@@ -16,12 +16,12 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.3.4.vsix
+code --install-extension skirnir-0.3.5.vsix
 ```
 
 ## Threads view
 
-The activity bar icon lists the open folder's threads. From there you can start a thread, reply, stop a run, answer the agent's questions and read the latest messages. You can also right-click selected code or a file and choose **Skírnir: Send to Skírnir Thread**.
+The activity bar icon lists the open folder's threads. If T3 is already running, such as the desktop app, Skírnir connects to it by itself; **Start T3** only appears when nothing is running. From there you can start a thread, reply, stop a run, answer the agent's questions and read the latest messages. You can also right-click selected code or a file and choose **Skírnir: Send to Skírnir Thread**.
 
 Click **Sign In** once. T3 asks which access to give and preselects **Read only**:
 
@@ -49,7 +49,7 @@ If you leave the three commands at their defaults and `~/.t3/bin/t3` exists (the
 |---|---|---|
 | `skirnir.command` | `npx -y t3@latest serve` | Use `t3 serve` after installing the CLI (`irm https://t3.codes/install.ps1 \| iex`) for faster starts |
 | `skirnir.pairCommand` | `npx -y t3@latest pair` | Use `t3 pair` if you changed `skirnir.command` to `t3 serve` |
-| `skirnir.addWorkspaceProject` | `true` | Adds the open folder as a T3 project when the server starts. Not used with `skirnir.serverUrl`. A project you remove in T3 comes back at the next start unless you turn this off |
+| `skirnir.addWorkspaceProject` | `true` | Adds the open folder as a T3 project when the server starts, or when you open the threads view or T3 with a server already running. Not used with `skirnir.serverUrl`. A project you remove in T3 comes back the next time unless you turn this off |
 | `skirnir.projectCommand` | `npx -y t3@latest project add` | Use `t3 project add` if you changed `skirnir.command` to `t3 serve` |
 | `skirnir.passWorkspaceFolder` | `false` | Appends the folder path to the command, as the working folder for agent sessions |
 | `skirnir.serverUrl` | empty | Use a server you already run (e.g. `t3 up`) instead of starting one. Accepts a pairing link |
@@ -63,7 +63,7 @@ If you leave the three commands at their defaults and `~/.t3/bin/t3` exists (the
 1. Otherwise `server.ts` runs `skirnir.command` in the workspace folder and waits for T3's `Pairing URL:` line.
 2. `browser.ts` opens that one-time link the first time, which logs the browser in. After that it opens the plain address.
 3. The threads view talks to the same server through T3's documented MCP interface (`mcp.ts`, `threads.ts`).
-4. Once the server is ready, it adds the first workspace folder with `skirnir.projectCommand`.
+4. Once you start T3, open it, or open the threads view, it adds the first workspace folder with `skirnir.projectCommand`.
 5. Closing VS Code kills the process tree of a server the extension started (`taskkill /T` on Windows).
 
 ## Limitations

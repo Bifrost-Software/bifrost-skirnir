@@ -37,6 +37,8 @@ export class T3Server implements vscode.Disposable {
   private _state: ServerState = 'stopped';
   private _url?: string;
   private _error?: string;
+  /** Connected by attach(), so the open folder hasn't been added as a project yet. */
+  private attached = false;
 
   private readonly _onDidChange = new vscode.EventEmitter<void>();
   readonly onDidChange = this._onDidChange.event;
@@ -69,12 +71,46 @@ export class T3Server implements vscode.Disposable {
     }
     // A server we didn't start can disappear without us noticing.
     if (this._state === 'external' && this._url && (await isReachable(this._url))) {
+      if (this.attached) {
+        this.attached = false;
+        await this.addWorkspaceProject();
+      }
       return this._url;
     }
     this.pending ??= this.connectOrSpawn(cfg).finally(() => {
       this.pending = undefined;
     });
     return this.pending;
+  }
+
+  /** Connects to a server that is already running. Starts nothing and changes nothing in T3. */
+  async attach(): Promise<void> {
+    const idle = () => !this._url && !this.pending && this._state !== 'starting';
+    if (!idle()) {
+      return;
+    }
+    const configured = vscode.workspace.getConfiguration('skirnir').get<string>('serverUrl', '').trim();
+    if (configured) {
+      if ((await isReachable(configured)) && idle()) {
+        this.useConfiguredUrl(configured);
+      }
+      return;
+    }
+    const running = await findRunningServer();
+    if (running && idle()) {
+      this.attached = true;
+      this.setState('external', running);
+    }
+  }
+
+  /** Forgets a server we didn't start once it stops answering. */
+  async detachIfGone(): Promise<boolean> {
+    const url = this._url;
+    if (this._state !== 'external' || !url || (await isReachable(url))) {
+      return false;
+    }
+    this.setState('stopped');
+    return true;
   }
 
   /** Hands out the unused login link from startup, if there still is one. */
@@ -103,10 +139,12 @@ export class T3Server implements vscode.Disposable {
   }
 
   /** Registers the open folder as a T3 project. A failure is logged and doesn't stop T3 from opening. */
-  private addWorkspaceProject(): Promise<void> {
+  addWorkspaceProject(): Promise<void> {
     const cfg = vscode.workspace.getConfiguration('skirnir');
     const folder = workspaceFolder();
-    if (!folder || !cfg.get<boolean>('addWorkspaceProject', true)) {
+    // With skirnir.serverUrl the server may be on another machine, where projectCommand can't reach it.
+    const configured = cfg.get<string>('serverUrl', '').trim();
+    if (!folder || configured || !cfg.get<boolean>('addWorkspaceProject', true)) {
       return Promise.resolve();
     }
     const command = `${t3Command(cfg, 'projectCommand', 'project add')} ${quote(folder)}`;
@@ -120,7 +158,7 @@ export class T3Server implements vscode.Disposable {
           this.output.appendLine('[skirnir] The folder is already a T3 project.');
         } else {
           this.output.appendLine(`[skirnir] Couldn't add the project:\n${text || err.message}`);
-          void vscode.window.showWarningMessage('T3 started, but this folder wasn\'t added as a project. See "Skírnir: Show Server Output".');
+          void vscode.window.showWarningMessage('This folder wasn\'t added as a T3 project. See "Skírnir: Show Server Output".');
         }
         resolve();
       });
