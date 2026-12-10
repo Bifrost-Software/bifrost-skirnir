@@ -36,6 +36,13 @@ export default defineConfig(
     },
   },
   {
+    // Tests run in Node on the compiled code.
+    files: ['test/**/*.js'],
+    extends: [js.configs.recommended],
+    languageOptions: { sourceType: 'commonjs', globals: globals.node },
+    rules: { 'prefer-const': 'error', 'no-var': 'error', eqeqeq: ['error', 'always'] },
+  },
+  {
     // The chat page: plain JavaScript that runs in the webview.
     files: ['media/**/*.js'],
     extends: [js.configs.recommended],

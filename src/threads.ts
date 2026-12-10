@@ -1,10 +1,11 @@
 // The activity bar view: this folder's T3 threads, built on T3's MCP interface.
 // Approving what an agent wants to do isn't possible over MCP, so that stays in T3's own page.
 import * as vscode from 'vscode';
-import { record, text as textOf, toError } from './guards';
+import { toError } from './guards';
 import { McpClient, parseToken, signIn, SignInRequired } from './mcp';
 import { openT3 } from './browser';
 import { T3Server } from './server';
+import { samePath, serverKey } from './t3env';
 import {
   ACTIVE,
   canBeWaiting,
@@ -524,23 +525,6 @@ async function secretKey(base: string): Promise<string> {
   return `mcpToken:${await serverKey(base)}`;
 }
 
-export async function serverKey(base: string): Promise<string> {
-  if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(base).hostname)) {
-    return base;
-  }
-  const response = await fetch(new URL('/.well-known/t3/environment', base), { signal: AbortSignal.timeout(3000) });
-  const environmentId = textOf(record(await response.json()).environmentId);
-  return environmentId ? `env:${environmentId}` : base;
-}
-
 function addressKey(base: string): string {
   return `mcpToken:${base}`;
-}
-
-export function samePath(a: string, b: string): boolean {
-  const normal = (p: string) => {
-    const trimmed = p.replace(/\\/g, '/').replace(/\/+$/, '');
-    return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed;
-  };
-  return normal(a) === normal(b);
 }

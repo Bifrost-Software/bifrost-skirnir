@@ -2,7 +2,7 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: a chat tab and your threads, and T3's own page in VS Code's browser.",
-  "version": "0.4.11",
+  "version": "0.4.12",
   "publisher": "milovanloon",
   "repository": {
     "type": "git",
@@ -305,11 +305,12 @@
     }
   },
   "scripts": {
-    "vscode:prepublish": "npm run lint && npm run compile",
+    "vscode:prepublish": "npm run lint && npm test",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "package": "vsce package",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "npm run compile && node --test \"test/*.test.js\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

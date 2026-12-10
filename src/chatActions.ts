@@ -1,0 +1,208 @@
+// What the chat page asks to have done in T3. Each request is checked against what we hold.
+import * as vscode from 'vscode';
+import { randomUUID } from 'crypto';
+import { Attachments } from './attachments';
+import { openT3 } from './browser';
+import { ChatSession } from './chatSession';
+import { CHOICE_KEY, modelKey, selectionFor } from './choices';
+import { record } from './guards';
+import { ACCESS, Item, LiveConnection, ModelSelection, withPromptOptions } from './live';
+import { answersFor, approvalChoices, PageMessage } from './pageData';
+import { T3Server } from './server';
+import { environmentId } from './t3env';
+
+export class ChatActions {
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly server: T3Server,
+    private readonly output: vscode.OutputChannel,
+    private readonly session: ChatSession,
+    private readonly attachments: Attachments,
+    /** Tells the page its message is on its way. */
+    private readonly handleSent: () => Promise<unknown>
+  ) {}
+
+  select({ threadId }: PageMessage): void {
+    const isKnown = this.session.threads().some((t) => t.id === threadId);
+    this.session.show(isKnown ? threadId : undefined);
+  }
+
+  async openInT3(): Promise<void> {
+    // The thread open at the click: another may be chosen while a server starts.
+    const { threadId } = this.session;
+    // The thread's address comes from the server, so it has to be up first.
+    await this.server.start();
+    await openT3(this.context, this.server, threadId ? { path: await this.threadPath(threadId) } : {});
+  }
+
+  async send(message: PageMessage): Promise<void> {
+    const { threadId, connection, thread, shell } = this.session;
+    const typed = message.text?.trim() ?? '';
+    if ((!typed && this.attachments.isEmpty) || !connection) {
+      throw new Error('Not connected to T3, so nothing was sent.');
+    }
+    if (!threadId) {
+      return this.launch(connection, typed, message);
+    }
+    const selection = shell.threads.get(threadId)?.modelSelection;
+    const { text, attachments, sent } = await this.compose(connection, typed, selection);
+    await connection.command({
+      type: 'message.dispatch',
+      createdBy: 'user',
+      creationSource: 'web',
+      threadId,
+      messageId: randomUUID(),
+      text,
+      attachments,
+      dispatchMode: { type: thread.activeRunId ? 'queue_after_active' : 'start_immediately' },
+    });
+    sent();
+    this.session.draw();
+    await this.handleSent();
+  }
+
+  async fetchOutput({ itemId }: PageMessage): Promise<void> {
+    const { threadId, thread, connection } = this.session;
+    if (threadId && itemId && thread.list().some((i) => i.id === itemId && i.outputOmitted)) {
+      const result = await connection?.call('orchestration.getTurnItem', { threadId, itemId });
+      thread.keepOutput(itemId, record(record(result).item).output ?? '(no output)');
+      this.session.draw();
+    }
+  }
+
+  async attachFile(): Promise<void> {
+    const files = await vscode.window.showOpenDialog({
+      title: 'Attach to the next message',
+      openLabel: 'Attach',
+      canSelectMany: true,
+      defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
+    });
+    if (files) {
+      await this.attachments.addFiles(files);
+    }
+  }
+
+  async stop(): Promise<void> {
+    const { threadId, thread, connection } = this.session;
+    const runId = thread.activeRunId;
+    if (threadId && runId) {
+      await connection?.command({ type: 'run.interrupt', threadId, runId });
+    }
+  }
+
+  async decide(message: PageMessage): Promise<void> {
+    const { threadId, requestId } = this.waitingRequest(message, 'request');
+    const asked = this.requestItem('approval_request', requestId);
+    const decision = asked && approvalChoices(asked).find((c) => c.decision === message.decision)?.decision;
+    if (!decision) {
+      throw new Error("That choice isn't offered for this request.");
+    }
+    this.output.appendLine(`[skirnir] Chat: ${decision} in thread ${threadId}.`);
+    await this.session.connection?.command({ type: 'runtime-request.respond', threadId, requestId, decision });
+  }
+
+  async answer(message: PageMessage): Promise<void> {
+    const { threadId, requestId } = this.waitingRequest(message, 'question');
+    const asked = this.requestItem('user_input_request', requestId);
+    const answers = answersFor(asked?.questions ?? [], message.answers);
+    await this.session.connection?.command({ type: 'runtime-request.respond', threadId, requestId, answers });
+  }
+
+  /** Changes the open thread's model, its settings or its access, for the next turn. */
+  async change(message: PageMessage): Promise<void> {
+    const { threadId, connection } = this.session;
+    if (!threadId || threadId !== message.threadId) {
+      return;
+    }
+    const thread = this.session.shell.threads.get(threadId);
+    if (!connection || !thread) {
+      throw new Error('Not connected to this thread, so nothing was changed.');
+    }
+    if (thread.activeRunId || this.session.thread.activeRunId) {
+      throw new Error('Wait until the agent is done, or stop it, before changing the model or access.');
+    }
+    await this.changeModel(connection, threadId, thread.modelSelection, message);
+    const { access } = message;
+    if (ACCESS.some((a) => a.value === access) && access !== thread.runtimeMode) {
+      await connection.command({ type: 'thread.runtime-mode.set', threadId, runtimeMode: access });
+      this.output.appendLine(`[skirnir] Chat: thread ${threadId} now has access ${access}.`);
+    }
+  }
+
+  private async changeModel(
+    connection: LiveConnection,
+    threadId: string,
+    current: ModelSelection | undefined,
+    { model, options }: PageMessage
+  ): Promise<void> {
+    const chosen = this.session.models.find((m) => modelKey(m) === model);
+    const isSameModel = Boolean(current && modelKey(current) === model);
+    if (!chosen || (isSameModel && options === undefined)) {
+      return;
+    }
+    const modelSelection = selectionFor(chosen, options);
+    await connection.command({ type: 'thread.model-selection.set', threadId, modelSelection });
+    const settings = (modelSelection.options ?? []).map((o) => `${o.id}=${o.value}`).join(' ');
+    this.output.appendLine(`[skirnir] Chat: thread ${threadId} now uses ${chosen.instanceId} ${chosen.model} ${settings}`);
+  }
+
+  private requestItem(type: string, requestId: string): Item | undefined {
+    return this.session.thread.list().find((i) => i.type === type && i.requestId === requestId);
+  }
+
+  /** The request the message is about: only one this thread waits on, and only the thread shown. */
+  private waitingRequest(message: PageMessage, what: string): { threadId: string; requestId: string } {
+    const { threadId, thread } = this.session;
+    const { requestId } = message;
+    if (!threadId || threadId !== message.threadId || !requestId || !thread.isPending(requestId)) {
+      throw new Error(`That ${what} is no longer waiting for an answer.`);
+    }
+    return { threadId, requestId };
+  }
+
+  /** The message to send: the typed text with its quotes, and the files uploaded. */
+  private async compose(connection: LiveConnection, typed: string, selection?: ModelSelection) {
+    const { quotes, attachments, sent } = await this.attachments.upload(connection);
+    const model = selection && this.session.models.find((m) => modelKey(m) === modelKey(selection));
+    const message = [typed, ...quotes].filter(Boolean).join('\n\n');
+    const text = withPromptOptions(message, model?.settings ?? [], selection?.options);
+    return { text, attachments, sent };
+  }
+
+  /** Starts a thread in the open folder with its first message. */
+  private async launch(connection: LiveConnection, typed: string, { model, access, options }: PageMessage): Promise<void> {
+    const project = this.session.project();
+    const chosen = this.session.models.find((m) => modelKey(m) === model);
+    if (!project || !chosen || !ACCESS.some((a) => a.value === access)) {
+      throw new Error('Choose a model and access level first. Is an agent signed in in T3?');
+    }
+    const modelSelection = selectionFor(chosen, options);
+    await this.context.workspaceState.update(CHOICE_KEY, { ...modelSelection, access });
+    const first = typed.split('\n')[0] || this.attachments.firstLabel || 'New thread';
+    const { text, attachments, sent } = await this.compose(connection, typed, modelSelection);
+    const threadId = randomUUID();
+    await connection.call('orchestration.launchThread', {
+      commandId: randomUUID(),
+      threadId,
+      projectId: project.id,
+      title: first.slice(0, 80),
+      generateTitle: true,
+      modelSelection,
+      runtimeMode: access,
+      interactionMode: 'default',
+      workspaceStrategy: { type: 'root' },
+      initialMessage: { messageId: randomUUID(), text, attachments },
+    });
+    sent();
+    await this.handleSent();
+    this.session.showLaunched(threadId);
+  }
+
+  private async threadPath(threadId: string): Promise<string> {
+    const id = await environmentId(this.server.url && new URL(this.server.url).origin);
+    if (!id) {
+      throw new Error("T3 didn't say which environment it is.");
+    }
+    return `/${id}/${encodeURIComponent(threadId)}`;
+  }
+}

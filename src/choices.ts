@@ -11,6 +11,9 @@ import {
   ShellThread,
 } from './live';
 
+/** Where the model and access last used to start a thread in a folder are kept. */
+export const CHOICE_KEY = 'chatChoice';
+
 /** The model and access last used to start a thread. */
 export type Choice = ModelSelection & { readonly access: string };
 
