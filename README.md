@@ -16,7 +16,7 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.3.8.vsix
+code --install-extension skirnir-0.3.9.vsix
 ```
 
 ## Threads view

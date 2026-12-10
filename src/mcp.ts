@@ -1,7 +1,8 @@
 // A small client for T3's MCP interface (docs/user/outside-agents.md in the T3 repository).
 // No VS Code imports, so it can be run and tested with plain Node.
 import { createHash, randomBytes } from 'crypto';
-import { createServer } from 'http';
+import { createServer, request as httpRequest } from 'http';
+import { request as httpsRequest } from 'https';
 import { AddressInfo } from 'net';
 
 const PROTOCOL = '2025-06-18';
@@ -33,8 +34,9 @@ export async function signIn(
   const state = randomBytes(16).toString('base64url');
   const verifier = randomBytes(32).toString('base64url');
 
-  let settle: (result: { code: string } | { error: string }) => void;
-  const answered = new Promise<{ code: string } | { error: string }>((resolve) => (settle = resolve));
+  type Answer = { code: string; issuer?: string } | { error: string };
+  let settle: (result: Answer) => void;
+  const answered = new Promise<Answer>((resolve) => (settle = resolve));
   const listener = createServer((request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1');
     // Only the answer to our own request counts.
@@ -45,7 +47,11 @@ export async function signIn(
     const code = url.searchParams.get('code');
     response.writeHead(200, { 'content-type': 'text/plain; charset=utf-8' });
     response.end(code ? 'Signed in. You can close this tab and go back to VS Code.' : 'Sign-in was not approved.');
-    settle(code ? { code } : { error: url.searchParams.get('error') ?? 'no code returned' });
+    settle(
+      code
+        ? { code, issuer: url.searchParams.get('iss') ?? undefined }
+        : { error: url.searchParams.get('error') ?? 'no code returned' }
+    );
   });
   await new Promise<void>((resolve, reject) => {
     listener.once('error', reject);
@@ -85,20 +91,26 @@ export async function signIn(
     if ('error' in answer) {
       throw new Error(`Sign-in didn't complete: ${answer.error}.`);
     }
-    const exchange = await fetch(new URL('/oauth/mcp/token', base), {
-      method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
+    const exchange = await postForm(
+      new URL('/oauth/mcp/token', base),
+      new URLSearchParams({
         grant_type: 'authorization_code',
         code: answer.code,
         redirect_uri: redirect,
         client_id: clientId,
         code_verifier: verifier,
       }),
-    });
-    const token = (await exchange.json()) as { access_token?: string; expires_in?: number };
-    if (!exchange.ok || !token.access_token) {
-      throw new Error(`T3 didn't issue a token (HTTP ${exchange.status}).`);
+      answer.issuer
+    );
+    const token = JSON.parse(exchange.body) as {
+      access_token?: string;
+      expires_in?: number;
+      error?: string;
+      error_description?: string;
+    };
+    if (exchange.status !== 200 || !token.access_token) {
+      const reason = token.error_description ?? token.error;
+      throw new Error(`T3 didn't issue a token (HTTP ${exchange.status})${reason ? `: ${reason}` : '.'}`);
     }
     return { accessToken: token.access_token, expiresAt: Date.now() + (token.expires_in ?? 3600) * 1000 };
   } finally {
@@ -106,6 +118,40 @@ export async function signIn(
     listener.close();
     listener.closeAllConnections();
   }
+}
+
+/**
+ * Posts a form to T3, naming the address the browser used. T3 ties a sign-in code to that address,
+ * and with Remote SSH it differs from ours when the forwarded port had to change. `fetch` doesn't
+ * allow setting the Host header, hence `http`.
+ */
+function postForm(url: URL, form: URLSearchParams, browserAddress?: string): Promise<{ status: number; body: string }> {
+  const body = form.toString();
+  const send = url.protocol === 'https:' ? httpsRequest : httpRequest;
+  return new Promise((resolve, reject) => {
+    const request = send(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          'content-length': Buffer.byteLength(body),
+          ...(browserAddress ? { host: new URL(browserAddress).host } : {}),
+        },
+        timeout: 30_000,
+      },
+      (response) => {
+        let text = '';
+        response.setEncoding('utf8');
+        response.on('data', (chunk) => (text += chunk));
+        response.on('end', () => resolve({ status: response.statusCode ?? 0, body: text }));
+        response.on('error', reject);
+      }
+    );
+    request.on('timeout', () => request.destroy(new Error('T3 did not answer in time.')));
+    request.on('error', reject);
+    request.end(body);
+  });
 }
 
 export class McpClient {
