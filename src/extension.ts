@@ -58,7 +58,18 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('skirnir.openPanel', withErrors(() => openT3(context, t3))),
     vscode.commands.registerCommand('skirnir.pairBrowser', withErrors(() => openT3(context, t3, { forcePair: true }))),
     vscode.commands.registerCommand('skirnir.startServer', withErrors(() => t3.start())),
-    vscode.commands.registerCommand('skirnir.stopServer', withErrors(() => t3.stop())),
+    vscode.commands.registerCommand(
+      'skirnir.stopServer',
+      withErrors(async () => {
+        if (t3.state !== 'external') {
+          return t3.stop();
+        }
+        void vscode.window.showInformationMessage(
+          `Skírnir didn't start the T3 server at ${t3.url} in this window, so it can't stop it. ` +
+            "If the desktop app runs it, quit the app. Otherwise end the server's process."
+        );
+      })
+    ),
     vscode.commands.registerCommand('skirnir.restartServer', withErrors(() => t3.restart())),
     vscode.commands.registerCommand('skirnir.openInBrowser', withErrors(() => openT3(context, t3, { external: true }))),
     vscode.commands.registerCommand('skirnir.showOutput', () => output.show()),

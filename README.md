@@ -16,7 +16,7 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.3.6.vsix
+code --install-extension skirnir-0.3.7.vsix
 ```
 
 ## Threads view
@@ -54,7 +54,7 @@ If you leave the three commands at their defaults and `~/.t3/bin/t3` exists (the
 | `skirnir.passWorkspaceFolder` | `false` | Appends the folder path to the command, as the working folder for agent sessions |
 | `skirnir.serverUrl` | empty | Use a server you already run (e.g. `t3 up`) instead of starting one. Accepts a pairing link |
 | `skirnir.autoStart` | `false` | Start T3 when a workspace opens |
-| `skirnir.keepServerRunning` | `false` | Leave T3 running after VS Code closes (for phone access) |
+| `skirnir.keepServerRunning` | `false` | Leave T3 running after VS Code closes (for phone access). **Stop Server** can't stop it from a later window; end its process |
 | `skirnir.startupTimeoutSeconds` | `120` | First npx run downloads T3 |
 
 ## How it works
