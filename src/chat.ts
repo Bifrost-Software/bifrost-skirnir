@@ -1,6 +1,7 @@
 // The chat tab in the secondary side bar. It holds the connection and the token; the page in
 // media/ only draws what it is sent and reports clicks.
-import { record, text as textOf, toError } from './guards';
+import { isString, listOf, record, text as textOf, toError } from './guards';
+import { pastedImages } from './images';
 import * as vscode from 'vscode';
 import { randomBytes, randomUUID } from 'crypto';
 import {
@@ -47,8 +48,8 @@ const CHOICE = 'chatChoice';
 
 type Choice = ModelSelection & { access: string };
 
-/** Something to go with the next message: a file to upload, or selected code to quote. */
-type Pending = { id: string; label: string } & ({ file: vscode.Uri } | { quote: string });
+/** Something to go with the next message: a file or image to upload, or selected code to quote. */
+type Pending = { id: string; label: string } & ({ file: vscode.Uri } | { image: Uint8Array } | { quote: string });
 
 type Screen =
   | { name: 'stopped' | 'connect' | 'noProject' | 'connecting' }
@@ -219,6 +220,25 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     }
   }
 
+  /** Images pasted or dropped on the page. */
+  private addImages(sent: unknown): void {
+    const taken = this.pending.map((p) => p.label);
+    for (const { name, bytes } of pastedImages(sent, taken)) {
+      this.keep({ id: randomUUID(), label: name, image: bytes });
+    }
+  }
+
+  /** Images dragged from VS Code, which arrive as addresses of files. */
+  private async addDropped(sent: unknown): Promise<void> {
+    const files = listOf(sent, isString).map((address) => vscode.Uri.parse(address, true));
+    const isImageFile = (file: vscode.Uri) =>
+      ['file', 'vscode-remote'].includes(file.scheme) && describeFile(file.path).type === 'image';
+    if (!files.length || !files.every(isImageFile)) {
+      throw new Error('Only PNG, JPEG, GIF and WebP images can be dropped. Use ＋ File for other files.');
+    }
+    await this.addFiles(files);
+  }
+
   private keep(item: Pending): void {
     if (this.pending.length >= MAX_ATTACHMENTS) {
       throw new Error(`A message can carry ${MAX_ATTACHMENTS} attachments at most.`);
@@ -235,6 +255,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     for (const item of going) {
       if ('file' in item) {
         attachments.push(await connection.upload(item.label, await vscode.workspace.fs.readFile(item.file)));
+      } else if ('image' in item) {
+        attachments.push(await connection.upload(item.label, item.image));
       }
     }
     const model = selection && this.models.find((m) => modelKey(m) === modelKey(selection));
@@ -431,116 +453,9 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   /** Messages from the page. Everything is checked against what we hold, not taken on trust. */
-  private async receive(message: PageMessage) {
+  private async receive(message: PageMessage): Promise<void> {
     try {
-      const threadId = this.threadId;
-      switch (message.type) {
-        case 'ready':
-          this.draw();
-          return await this.open();
-        case 'start':
-          await this.server.start();
-          return await this.open();
-        case 'connect':
-          return await this.signIn();
-        case 'retry':
-          this.disconnect();
-          return await this.open();
-        case 'addProject':
-          return await this.server.addWorkspaceProject();
-        case 'select': {
-          const project = this.project();
-          const known = project && this.shell.threadsOf(project.id).some((t) => t.id === message.threadId);
-          return this.show(known ? message.threadId : undefined);
-        }
-        case 'openInT3':
-          return await openT3(this.context, this.server, threadId ? { path: await this.threadPath(threadId) } : {});
-        case 'send': {
-          const typed = message.text?.trim() ?? '';
-          if ((!typed && !this.pending.length) || !this.connection) {
-            throw new Error('Not connected to T3, so nothing was sent.');
-          }
-          if (!threadId) {
-            return await this.launch(this.connection, typed, message.model, message.access, message.options);
-          }
-          const selection = this.shell.threads.get(threadId)?.modelSelection;
-          const { text, attachments, sent } = await this.compose(this.connection, typed, selection);
-          await this.connection.command({
-            type: 'message.dispatch',
-            createdBy: 'user',
-            creationSource: 'web',
-            threadId,
-            messageId: randomUUID(),
-            text,
-            attachments,
-            dispatchMode: { type: this.thread.activeRunId ? 'queue_after_active' : 'start_immediately' },
-          });
-          sent();
-          this.draw();
-          return await this.view?.webview.postMessage({ type: 'sent' });
-        }
-        case 'output': {
-          const thread = this.thread;
-          if (threadId && message.itemId && thread.list().some((i) => i.id === message.itemId && i.outputOmitted)) {
-            const result = await this.connection?.call('orchestration.getTurnItem', {
-              threadId,
-              itemId: message.itemId,
-            });
-            thread.keepOutput(message.itemId, record(record(result).item).output ?? '(no output)');
-            this.draw();
-          }
-          return;
-        }
-        case 'change':
-          if (threadId && threadId === message.threadId) {
-            await this.change(threadId, message.model, message.access, message.options);
-          }
-          return;
-        case 'attachFile': {
-          const files = await vscode.window.showOpenDialog({
-            title: 'Attach to the next message',
-            openLabel: 'Attach',
-            canSelectMany: true,
-            defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
-          });
-          return files && (await this.addFiles(files));
-        }
-        case 'attachSelection':
-          return this.addSelection();
-        case 'detach':
-          this.pending = this.pending.filter((p) => p.id !== message.itemId);
-          return this.draw();
-        case 'stop': {
-          const runId = this.thread.activeRunId;
-          if (threadId && runId) {
-            await this.connection?.command({ type: 'run.interrupt', threadId, runId });
-          }
-          return;
-        }
-        case 'decide': {
-          const { requestId, decision } = message;
-          // Only a request this thread is waiting on, and only for the thread being shown.
-          if (!threadId || threadId !== message.threadId || !requestId || !this.thread.isPending(requestId)) {
-            throw new Error('That request is no longer waiting for an answer.');
-          }
-          if (decision !== 'accept' && decision !== 'decline') {
-            return;
-          }
-          this.output.appendLine(`[skirnir] Chat: ${decision} in thread ${threadId}.`);
-          await this.connection?.command({ type: 'runtime-request.respond', threadId, requestId, decision });
-          return;
-        }
-        case 'answer': {
-          const { requestId } = message;
-          if (!threadId || threadId !== message.threadId || !requestId || !this.thread.isPending(requestId)) {
-            throw new Error('That question is no longer waiting for an answer.');
-          }
-          const asked = this.thread.list().find((i) => i.type === 'user_input_request' && i.requestId === requestId);
-          const answers = answersFor(asked?.questions ?? [], message.answers);
-          await this.connection?.command({ type: 'runtime-request.respond', threadId, requestId, answers });
-          return;
-        }
-      }
+      await this.handle(message);
     } catch (err) {
       const text = toError(err).message;
       this.output.appendLine(`[skirnir] Chat: ${text}`);
@@ -548,6 +463,153 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       // Redraw, so a picker that couldn't be changed shows what the thread really has.
       this.draw();
     }
+  }
+
+  private async handle(message: PageMessage): Promise<unknown> {
+    switch (message.type) {
+      case 'ready':
+        this.draw();
+        return this.open();
+      case 'start':
+        await this.server.start();
+        return this.open();
+      case 'retry':
+        this.disconnect();
+        return this.open();
+      case 'connect':
+        return this.signIn();
+      case 'addProject':
+        return this.server.addWorkspaceProject();
+      case 'select':
+        return this.handleSelect(message);
+      case 'openInT3':
+        return openT3(this.context, this.server, this.threadId ? { path: await this.threadPath(this.threadId) } : {});
+      case 'send':
+        return this.handleSend(message);
+      case 'stop':
+        return this.handleStop();
+      default:
+        return this.handleDetail(message);
+    }
+  }
+
+  /** Messages about one item, setting, attachment or request. */
+  private handleDetail(message: PageMessage): unknown {
+    switch (message.type) {
+      case 'output':
+        return this.handleOutput(message);
+      case 'change':
+        return this.threadId && this.threadId === message.threadId
+          ? this.change(this.threadId, message.model, message.access, message.options)
+          : undefined;
+      case 'attachFile':
+        return this.handleAttachFile();
+      case 'attachSelection':
+        return this.addSelection();
+      case 'addImages':
+        return this.addImages(message.images);
+      case 'addUris':
+        return this.addDropped(message.uris);
+      case 'detach':
+        this.pending = this.pending.filter((p) => p.id !== message.itemId);
+        return this.draw();
+      case 'decide':
+        return this.handleDecision(message);
+      case 'answer':
+        return this.handleAnswer(message);
+      default:
+        return undefined;
+    }
+  }
+
+  private handleSelect({ threadId }: PageMessage): void {
+    const project = this.project();
+    const isKnown = project && this.shell.threadsOf(project.id).some((t) => t.id === threadId);
+    this.show(isKnown ? threadId : undefined);
+  }
+
+  private async handleSend(message: PageMessage): Promise<void> {
+    const threadId = this.threadId;
+    const typed = message.text?.trim() ?? '';
+    if ((!typed && !this.pending.length) || !this.connection) {
+      throw new Error('Not connected to T3, so nothing was sent.');
+    }
+    if (!threadId) {
+      await this.launch(this.connection, typed, message.model, message.access, message.options);
+      return;
+    }
+    const selection = this.shell.threads.get(threadId)?.modelSelection;
+    const { text, attachments, sent } = await this.compose(this.connection, typed, selection);
+    await this.connection.command({
+      type: 'message.dispatch',
+      createdBy: 'user',
+      creationSource: 'web',
+      threadId,
+      messageId: randomUUID(),
+      text,
+      attachments,
+      dispatchMode: { type: this.thread.activeRunId ? 'queue_after_active' : 'start_immediately' },
+    });
+    sent();
+    this.draw();
+    await this.view?.webview.postMessage({ type: 'sent' });
+  }
+
+  private async handleOutput({ itemId }: PageMessage): Promise<void> {
+    const threadId = this.threadId;
+    const thread = this.thread;
+    if (threadId && itemId && thread.list().some((i) => i.id === itemId && i.outputOmitted)) {
+      const result = await this.connection?.call('orchestration.getTurnItem', { threadId, itemId });
+      thread.keepOutput(itemId, record(record(result).item).output ?? '(no output)');
+      this.draw();
+    }
+  }
+
+  private async handleAttachFile(): Promise<void> {
+    const files = await vscode.window.showOpenDialog({
+      title: 'Attach to the next message',
+      openLabel: 'Attach',
+      canSelectMany: true,
+      defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
+    });
+    if (files) {
+      await this.addFiles(files);
+    }
+  }
+
+  private async handleStop(): Promise<void> {
+    const threadId = this.threadId;
+    const runId = this.thread.activeRunId;
+    if (threadId && runId) {
+      await this.connection?.command({ type: 'run.interrupt', threadId, runId });
+    }
+  }
+
+  /** The request the message is about: only one this thread waits on, and only the thread shown. */
+  private waitingRequest(message: PageMessage, what: string): { threadId: string; requestId: string } {
+    const { threadId } = this;
+    const { requestId } = message;
+    if (!threadId || threadId !== message.threadId || !requestId || !this.thread.isPending(requestId)) {
+      throw new Error(`That ${what} is no longer waiting for an answer.`);
+    }
+    return { threadId, requestId };
+  }
+
+  private async handleDecision(message: PageMessage): Promise<void> {
+    const { threadId, requestId } = this.waitingRequest(message, 'request');
+    const { decision } = message;
+    if (decision !== 'accept' && decision !== 'decline') {
+      return;
+    }
+    this.output.appendLine(`[skirnir] Chat: ${decision} in thread ${threadId}.`);
+    await this.connection?.command({ type: 'runtime-request.respond', threadId, requestId, decision });
+  }
+
+  private async handleAnswer(message: PageMessage): Promise<void> {
+    const { threadId, requestId } = this.waitingRequest(message, 'question');
+    const asked = this.thread.list().find((i) => i.type === 'user_input_request' && i.requestId === requestId);
+    const answers = answersFor(asked?.questions ?? [], message.answers);
+    await this.connection?.command({ type: 'runtime-request.respond', threadId, requestId, answers });
   }
 
   /** Starts a thread in the open folder with its first message. */
@@ -762,6 +824,8 @@ interface PageMessage {
   readonly access?: string;
   readonly answers?: unknown;
   readonly options?: unknown;
+  readonly images?: unknown;
+  readonly uris?: unknown;
 }
 
 /** What the chat page sent, keeping only fields of the expected kind. */
@@ -778,6 +842,8 @@ function pageMessage(value: unknown): PageMessage {
     access: textOf(message.access),
     answers: message.answers,
     options: message.options,
+    images: message.images,
+    uris: message.uris,
   };
 }
 

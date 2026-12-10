@@ -18,7 +18,7 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.4.6.vsix
+code --install-extension skirnir-0.4.7.vsix
 ```
 
 ## Chat tab
@@ -33,7 +33,7 @@ The tab uses the interface of T3's own app, which isn't documented. A T3 update 
 
 **＋ File** attaches files to the next message (images up to 10 MB, others up to 50 MB), and **＋ Selection** quotes the code selected in the editor, with its file and line numbers. **Add to Skírnir Chat** on the editor and explorer right-click menus does the same. Attachments wait above the box until you send or remove them.
 
-Not in the chat yet: pasting or dropping images.
+You can also paste an image into the message box, or drop one on the chat (PNG, JPEG, GIF or WebP, up to 10 MB). To drag one from VS Code's Explorer, hold Shift while dropping it.
 
 ## Threads view
 

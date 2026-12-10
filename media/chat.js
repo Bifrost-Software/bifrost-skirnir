@@ -20,7 +20,13 @@
   /** What is filled in per question, so a redraw doesn't lose it. */
   const drafts = new Map();
   let threadId;
-  let sending = false;
+  let isSending = false;
+  /** Whether the last drawing was the chat, not a screen such as "Connect". */
+  let isChatShown = false;
+  /** Pasted or dropped images still being read, so Send waits for them. */
+  let reading = Promise.resolve();
+  /** T3's limit, checked here so a huge file isn't read at all. */
+  const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
   let hasPending = false;
 
   const post = (type, more) => vscode.postMessage({ type, ...more });
@@ -413,35 +419,47 @@
   }
 
   function render(state) {
-    const chat = state.screen.name === 'chat';
-    bar.hidden = !chat;
-    composer.hidden = !chat;
-    if (!chat) {
+    const isChat = state.screen.name === 'chat';
+    bar.hidden = !isChat;
+    composer.hidden = !isChat;
+    const wasChatShown = isChatShown;
+    isChatShown = isChat;
+    if (!isChat) {
       threadId = undefined;
       drawn.clear();
       log.replaceChildren(NOTICES[state.screen.name](state.screen));
       return;
     }
-    if (state.threadId !== threadId || log.querySelector('.notice')) {
+    // Only on arriving at a thread: a redraw must keep what is typed and any error message.
+    if (state.threadId !== threadId || !wasChatShown) {
       threadId = state.threadId;
       drawn.clear();
       log.replaceChildren();
       input.value = '';
-      sending = false;
+      isSending = false;
       problem.hidden = true;
     }
-    const options = [new Option('New thread', '')];
+    drawThreadList(state);
+    drawComposer(state);
+    drawLog(state);
+  }
+
+  function drawThreadList(state) {
+    const entries = [new Option('New thread', '')];
     for (const thread of state.threads) {
       const mark = thread.needs ? '● needs you: ' : thread.working ? '… ' : '';
-      options.push(new Option(mark + thread.title, thread.id));
+      entries.push(new Option(mark + thread.title, thread.id));
     }
     const signature = JSON.stringify(state.threads);
     // Rebuilding the list would close it while someone is choosing.
     if (select.dataset.signature !== signature) {
-      select.replaceChildren(...options);
+      select.replaceChildren(...entries);
       select.dataset.signature = signature;
     }
     select.value = state.threadId ?? '';
+  }
+
+  function drawComposer(state) {
     byId('working').hidden = !state.working;
     byId('stop').hidden = !state.working;
     byId('send').textContent = !state.threadId ? 'Start' : state.working ? 'Queue' : 'Send';
@@ -452,7 +470,9 @@
       : 'What should the agent do? (Enter to start)';
     drawChips(state.pending);
     if (state.picker) drawChoices(state.picker, state.threadId ?? '');
+  }
 
+  function drawLog(state) {
     if (!state.threadId) {
       const list = el('div', 'notice');
       for (const thread of state.threads.slice(0, 10)) {
@@ -469,11 +489,83 @@
     }
   }
 
+  function showProblem(text) {
+    problem.textContent = text;
+    problem.hidden = false;
+  }
+
   function send() {
-    if (sending || (!input.value.trim() && !hasPending)) return;
-    sending = true;
+    void reading.then(() => {
+      if (isSending || (!input.value.trim() && !hasPending)) return;
+      isSending = true;
+      problem.hidden = true;
+      post('send', { text: input.value, model: model.value, access: access.value, options: settingValues() });
+    });
+  }
+
+  /** @param {File[]} files Pasted or dropped images, handed to the extension as bytes. */
+  function addImages(files) {
+    reading = reading
+      .then(async () => {
+        const large = files.find((file) => file.size > MAX_IMAGE_BYTES);
+        if (large) {
+          showProblem(`${large.name} is over T3's limit of 10 MB.`);
+          return;
+        }
+        const images = await Promise.all(
+          files.map(async (file) => ({
+            name: file.name,
+            mimeType: file.type,
+            bytes: new Uint8Array(await file.arrayBuffer()),
+          }))
+        );
+        post('addImages', { images });
+      })
+      .catch(() => showProblem("That image couldn't be read."));
+  }
+
+  function handlePaste(event) {
+    const { clipboardData } = event;
+    const images = [...clipboardData.files].filter((file) => file.type.startsWith('image/'));
+    // Text copied along with a picture, as from a document, is pasted as text.
+    if (!images.length || clipboardData.getData('text/plain')) return;
+    event.preventDefault();
+    addImages(images);
+  }
+
+  /** Whether a drag carries files, from the desktop or from VS Code. Dragged text is left alone. */
+  function hasFiles(event) {
+    return event.dataTransfer.types.some((type) => type === 'Files' || type === 'text/uri-list');
+  }
+
+  function handleDragOver(event) {
+    if (!hasFiles(event)) return;
+    // Without this the drop would open the file instead.
+    event.preventDefault();
+    document.body.classList.toggle('dropping', !composer.hidden);
+  }
+
+  function handleDragLeave(event) {
+    // Only when the drag leaves the page, not when it moves between elements.
+    if (!event.relatedTarget) document.body.classList.remove('dropping');
+  }
+
+  function handleDrop(event) {
+    document.body.classList.remove('dropping');
+    if (!hasFiles(event)) return;
+    event.preventDefault();
+    if (composer.hidden) return;
     problem.hidden = true;
-    post('send', { text: input.value, model: model.value, access: access.value, options: settingValues() });
+    const files = [...event.dataTransfer.files];
+    if (files.length) {
+      addImages(files);
+      return;
+    }
+    const uris = event.dataTransfer
+      .getData('text/uri-list')
+      .split(/\r?\n/)
+      .filter((line) => line && !line.startsWith('#'));
+    post('addUris', { uris });
   }
 
   select.addEventListener('change', () => post('select', { threadId: select.value }));
@@ -492,6 +584,10 @@
   byId('addFile').addEventListener('click', () => post('attachFile'));
   byId('addSelection').addEventListener('click', () => post('attachSelection'));
   byId('stop').addEventListener('click', () => post('stop'));
+  input.addEventListener('paste', handlePaste);
+  window.addEventListener('dragover', handleDragOver);
+  window.addEventListener('dragleave', handleDragLeave);
+  window.addEventListener('drop', handleDrop);
   input.addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
@@ -504,14 +600,13 @@
       render(data.state);
     } else if (data.type === 'sent') {
       input.value = '';
-      sending = false;
+      isSending = false;
     } else if (data.type === 'problem') {
-      problem.textContent = data.text;
-      problem.hidden = false;
+      showProblem(data.text);
       delete model.dataset.applied;
       delete access.dataset.applied;
       delete options.dataset.signature;
-      sending = false;
+      isSending = false;
       answered.clear();
     }
   });
