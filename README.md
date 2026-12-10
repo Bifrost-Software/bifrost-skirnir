@@ -16,7 +16,7 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.3.7.vsix
+code --install-extension skirnir-0.3.8.vsix
 ```
 
 ## Threads view
@@ -43,7 +43,7 @@ Approving a command or file change isn't possible from outside T3. A bell marks 
 
 ## Settings
 
-If you leave the three commands at their defaults and `~/.t3/bin/t3` exists (the desktop app and the installer put it there), the extension uses it instead of `npx`. That needs no Node.js and matches your installed T3.
+If you leave the three commands at their defaults and an installed `t3` exists (`~/.t3/bin/t3` from the desktop app, or `~/.local/bin/t3` from the macOS and Linux installer), the extension uses it instead of `npx`. That needs no Node.js and matches your installed T3.
 
 | Setting | Default | Notes |
 |---|---|---|

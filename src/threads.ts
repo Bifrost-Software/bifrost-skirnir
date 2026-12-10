@@ -71,6 +71,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   private threads: Thread[] = [];
   private client?: McpClient;
   private lastNote?: string;
+  private clientToken?: string;
   /** The folder this view already tried to add as a T3 project. */
   private addedFolder?: string;
   private project?: Project;
@@ -219,7 +220,16 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
       this.show('stopped');
       return undefined;
     }
-    const stored = await this.context.secrets.get(secretKey(base));
+    const key = await secretKey(base);
+    let stored = await this.context.secrets.get(key);
+    if (!stored) {
+      // Before 0.3.8 every sign-in was filed under the address.
+      stored = await this.context.secrets.get(addressKey(base));
+      if (stored) {
+        await this.context.secrets.store(key, stored);
+        await this.context.secrets.delete(addressKey(base));
+      }
+    }
     const token = stored ? (JSON.parse(stored) as Token) : undefined;
     if (!token || token.expiresAt < Date.now()) {
       this.note(
@@ -232,8 +242,9 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
       return undefined;
     }
     this.note(`Using the stored sign-in for ${base}.`);
-    if (this.client?.base !== base) {
+    if (this.client?.base !== base || this.clientToken !== token.accessToken) {
       this.client = new McpClient(base, token.accessToken);
+      this.clientToken = token.accessToken;
     }
     return this.client;
   }
@@ -260,7 +271,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
         );
       }
     );
-    await this.context.secrets.store(secretKey(base), JSON.stringify(token));
+    await this.context.secrets.store(await secretKey(base), JSON.stringify(token));
     this.note(`Signed in to ${base}.`);
     this.client = undefined;
     await this.refresh();
@@ -278,7 +289,9 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   private async forgetToken(): Promise<void> {
     this.client = undefined;
     if (this.server.url) {
-      await this.context.secrets.delete(secretKey(new URL(this.server.url).origin));
+      const base = new URL(this.server.url).origin;
+      await this.context.secrets.delete(await secretKey(base));
+      await this.context.secrets.delete(addressKey(base));
     }
   }
 
@@ -573,7 +586,20 @@ async function ask(question: Question): Promise<string | string[] | undefined> {
   return picked && (picked.value ?? type());
 }
 
-function secretKey(base: string): string {
+/**
+ * Where a server's sign-in is kept. A server on this machine can come back on another port, so it
+ * is known by its T3 environment instead. A server elsewhere stays tied to its address.
+ */
+async function secretKey(base: string): Promise<string> {
+  if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(base).hostname)) {
+    return addressKey(base);
+  }
+  const response = await fetch(new URL('/.well-known/t3/environment', base), { signal: AbortSignal.timeout(3000) });
+  const { environmentId } = (await response.json()) as { environmentId?: string };
+  return environmentId ? `mcpToken:env:${environmentId}` : addressKey(base);
+}
+
+function addressKey(base: string): string {
   return `mcpToken:${base}`;
 }
 

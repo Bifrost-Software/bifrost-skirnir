@@ -361,8 +361,8 @@ export class T3Server implements vscode.Disposable {
 }
 
 /**
- * The command from a setting. Left at its default, the `t3` that the desktop app or installer
- * put in ~/.t3/bin is preferred: it needs no Node.js on PATH and matches the installed app.
+ * The command from a setting. Left at its default, an installed `t3` is preferred: it needs no
+ * Node.js on PATH and matches the installed app.
  */
 function t3Command(cfg: vscode.WorkspaceConfiguration, setting: string, subcommand: string): string {
   const fallback = `npx -y t3@latest ${subcommand}`;
@@ -370,8 +370,23 @@ function t3Command(cfg: vscode.WorkspaceConfiguration, setting: string, subcomma
   if (configured !== fallback) {
     return configured;
   }
-  const installed = join(homedir(), '.t3', 'bin', process.platform === 'win32' ? 't3.cmd' : 't3');
-  return existsSync(installed) ? `${quote(installed)} ${subcommand}` : configured;
+  const installed = installedT3();
+  return installed ? `${quote(installed)} ${subcommand}` : configured;
+}
+
+function installedT3(): string | undefined {
+  const home = homedir();
+  if (process.platform === 'win32') {
+    const t3 = join(home, '.t3', 'bin', 't3.cmd');
+    return existsSync(t3) ? t3 : undefined;
+  }
+  // The macOS and Linux installer puts the command in ~/.local/bin and the program under ~/.t3/runtime.
+  // Without the latter, a `t3` there is some other program.
+  const places = [join(home, '.t3', 'bin', 't3')];
+  if (existsSync(join(home, '.t3', 'runtime'))) {
+    places.push(join(home, '.local', 'bin', 't3'));
+  }
+  return places.find((t3) => existsSync(t3));
 }
 
 function workspaceFolder(): string | undefined {
