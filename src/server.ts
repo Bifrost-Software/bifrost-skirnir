@@ -138,6 +138,33 @@ export class T3Server implements vscode.Disposable {
     });
   }
 
+  /** A one-time pairing code for a client with only these permissions. */
+  createClientCredential(scopes: string[], label: string): Promise<string> {
+    const pair = t3Command(vscode.workspace.getConfiguration('skirnir'), 'pairCommand', 'pair');
+    const base = pair.replace(/\bpair\s*$/, 'auth pairing create');
+    if (base === pair) {
+      return Promise.reject(new Error('The skirnir.pairCommand setting has to end in "pair" for the chat to connect.'));
+    }
+    const grants = scopes.map((scope) => `--scope ${scope}`).join(' ');
+    const command = `${base} ${grants} --ttl 5m --label ${quote(label)} --json`;
+    this.output.appendLine(`[skirnir] Pairing: ${command}`);
+    return new Promise((resolve, reject) => {
+      exec(command, { cwd: workspaceFolder(), env: childEnv(), windowsHide: true, timeout: 60_000 }, (err, stdout) => {
+        // The output holds the code, so it is never logged.
+        try {
+          const { credential } = JSON.parse(stdout.slice(stdout.indexOf('{'))) as { credential?: string };
+          if (credential) {
+            resolve(credential);
+            return;
+          }
+        } catch {
+          // Reported below.
+        }
+        reject(new Error(`"${command}" didn't return a pairing code${err ? ` (exit code ${err.code})` : ''}.`));
+      });
+    });
+  }
+
   /** Registers the open folder as a T3 project. A failure is logged and doesn't stop T3 from opening. */
   addWorkspaceProject(): Promise<void> {
     const cfg = vscode.workspace.getConfiguration('skirnir');

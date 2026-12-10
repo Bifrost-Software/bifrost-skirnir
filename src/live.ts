@@ -1,0 +1,401 @@
+// The connection T3's own app uses: a WebSocket that pushes changes as they happen. It isn't
+// documented and can change with any T3 update, so everything that depends on it is in this file.
+// No VS Code imports, so it can be run and tested with plain Node.
+import { randomUUID } from 'crypto';
+import { SignInRequired, Token } from './mcp';
+
+/** All the chat needs: read threads, and send, stop and answer in them. */
+export const SCOPES = 'orchestration:read orchestration:operate';
+/** T3 refuses the socket when this doesn't match its own number. */
+const PROTOCOL = '2';
+const PING_MS = 10_000;
+const CALL_TIMEOUT_MS = 30_000;
+const ACTIVE_RUN = ['preparing', 'queued', 'starting', 'running', 'waiting'];
+
+/** Trades a one-time pairing code for a token limited to SCOPES. */
+export async function exchangePairing(base: string, credential: string, label: string): Promise<Token> {
+  const response = await fetch(new URL('/oauth/token', base), {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
+      subject_token: credential,
+      subject_token_type: 'urn:t3:params:oauth:token-type:environment-bootstrap',
+      requested_token_type: 'urn:ietf:params:oauth:token-type:access_token',
+      scope: SCOPES,
+      client_label: label,
+      client_device_type: 'desktop',
+    }),
+    signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+  });
+  const body = (await response.json().catch(() => ({}))) as { access_token?: string; expires_in?: number };
+  if (!response.ok || !body.access_token) {
+    throw new Error(`T3 didn't accept the pairing code (HTTP ${response.status}).`);
+  }
+  return { accessToken: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000 };
+}
+
+interface Waiting {
+  resolve(value: unknown): void;
+  reject(error: Error): void;
+  onValue?(value: unknown): void;
+}
+
+/** One open socket. When it closes, open another and subscribe again. */
+export class LiveConnection {
+  private readonly waiting = new Map<string, Waiting>();
+  private nextId = 0;
+  private readonly ping: NodeJS.Timeout;
+  private closed = false;
+
+  private constructor(
+    private readonly socket: WebSocket,
+    onClose: () => void
+  ) {
+    socket.onmessage = (event) => this.receive(String(event.data));
+    socket.onclose = () => {
+      this.closed = true;
+      clearInterval(this.ping);
+      // Streams end quietly with the socket; onClose covers them. A pending request failed.
+      for (const call of this.waiting.values()) {
+        if (!call.onValue) {
+          call.reject(new Error('The connection to T3 closed.'));
+        }
+      }
+      this.waiting.clear();
+      onClose();
+    };
+    this.ping = setInterval(() => this.send({ _tag: 'Ping' }), PING_MS);
+  }
+
+  static async open(base: string, accessToken: string, onClose: () => void): Promise<LiveConnection> {
+    // The socket can't carry the token itself, so T3 issues a short-lived ticket for it.
+    const response = await fetch(new URL('/api/auth/websocket-ticket', base), {
+      method: 'POST',
+      headers: { authorization: `Bearer ${accessToken}`, 'content-type': 'application/json' },
+      body: '{}',
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+    });
+    if (response.status === 401 || response.status === 403) {
+      throw new SignInRequired();
+    }
+    const { ticket } = (await response.json().catch(() => ({}))) as { ticket?: string };
+    if (!ticket) {
+      throw new Error(`T3 didn't open a live connection (HTTP ${response.status}).`);
+    }
+    const url = new URL('/ws', base);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    url.search = new URLSearchParams({ orchestrationProtocol: PROTOCOL, wsTicket: ticket }).toString();
+    const socket = new WebSocket(url);
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('T3 did not answer in time.')), CALL_TIMEOUT_MS);
+      socket.onopen = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      socket.onerror = () => {
+        clearTimeout(timer);
+        reject(new Error("T3 refused the live connection. This version of T3 may not match Skírnir's chat."));
+      };
+    });
+    return new LiveConnection(socket, onClose);
+  }
+
+  /** Runs one request and returns its result. */
+  call(tag: string, payload: object): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('T3 did not answer in time.')), CALL_TIMEOUT_MS);
+      this.request(tag, payload, {
+        resolve: (value) => {
+          clearTimeout(timer);
+          resolve(value);
+        },
+        reject: (error) => {
+          clearTimeout(timer);
+          reject(error);
+        },
+      });
+    });
+  }
+
+  /** Follows a stream until the returned function is called. */
+  subscribe(tag: string, payload: object, onValue: (value: unknown) => void, onError: (error: Error) => void): () => void {
+    const id = this.request(tag, payload, { resolve: () => undefined, reject: onError, onValue });
+    return () => {
+      if (this.waiting.delete(id)) {
+        this.send({ _tag: 'Interrupt', requestId: id, interruptors: [] });
+      }
+    };
+  }
+
+  /** Sends one orchestration command, such as a message or an approval. */
+  command(command: { type: string; threadId: string } & Record<string, unknown>): Promise<unknown> {
+    return this.call('orchestration.dispatchCommand', { commandId: randomUUID(), ...command });
+  }
+
+  close(): void {
+    this.socket.close();
+  }
+
+  private request(tag: string, payload: object, waiting: Waiting): string {
+    const id = String(++this.nextId);
+    if (this.closed) {
+      waiting.reject(new Error('The connection to T3 closed.'));
+      return id;
+    }
+    this.waiting.set(id, waiting);
+    this.send({ _tag: 'Request', id, tag, payload, headers: [] });
+    return id;
+  }
+
+  private send(message: object): void {
+    if (this.socket.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify(message));
+    }
+  }
+
+  private receive(data: string): void {
+    const parsed = JSON.parse(data) as unknown;
+    for (const message of (Array.isArray(parsed) ? parsed : [parsed]) as {
+      _tag: string;
+      requestId?: string;
+      values?: unknown[];
+      exit?: { _tag: string; value?: unknown; cause?: unknown };
+    }[]) {
+      const call = this.waiting.get(message.requestId ?? '');
+      if (message._tag === 'Ping') {
+        this.send({ _tag: 'Pong' });
+      } else if (message._tag === 'Chunk') {
+        // T3 holds back the next chunk until this one is acknowledged.
+        this.send({ _tag: 'Ack', requestId: message.requestId });
+        message.values?.forEach((value) => call?.onValue?.(value));
+      } else if (message._tag === 'Exit') {
+        this.waiting.delete(message.requestId ?? '');
+        if (message.exit?._tag === 'Success') {
+          call?.resolve(message.exit.value);
+        } else {
+          call?.reject(new Error(failure(message.exit?.cause)));
+        }
+      }
+    }
+  }
+}
+
+/** The readable part of a failed request. */
+function failure(cause: unknown): string {
+  const found = /"message":("(?:[^"\\]|\\.)*")/.exec(JSON.stringify(cause) ?? '');
+  return found ? (JSON.parse(found[1]) as string) : 'T3 refused the request.';
+}
+
+export interface ModelSelection {
+  instanceId: string;
+  model: string;
+}
+
+export interface Model extends ModelSelection {
+  name: string;
+  provider: string;
+  isDefault: boolean;
+}
+
+/** How much a thread may do without asking, in T3's words. The first is the most cautious. */
+export const ACCESS = [
+  { value: 'approval-required', label: 'Supervised' },
+  { value: 'auto-accept-edits', label: 'Auto-accept edits' },
+  { value: 'auto', label: 'Auto' },
+  { value: 'full-access', label: 'Full access' },
+];
+
+/** The models of the agents T3 can use right now, from `server.getConfig`. */
+export function modelsFrom(config: unknown): Model[] {
+  const { providers } = config as {
+    providers?: {
+      instanceId: string;
+      displayName?: string;
+      enabled?: boolean;
+      installed?: boolean;
+      auth?: { status?: string };
+      models?: { slug: string; name?: string; isDefault?: boolean }[];
+    }[];
+  };
+  return (providers ?? [])
+    .filter((p) => p.enabled !== false && p.installed !== false && p.auth?.status !== 'unauthenticated')
+    .flatMap((p) =>
+      (p.models ?? []).map((m) => ({
+        instanceId: p.instanceId,
+        model: m.slug,
+        name: m.name ?? m.slug,
+        provider: p.displayName ?? p.instanceId,
+        isDefault: Boolean(m.isDefault),
+      }))
+    );
+}
+
+export interface ShellThread {
+  modelSelection?: ModelSelection;
+  id: string;
+  projectId: string;
+  title: string;
+  updatedAt: string;
+  archivedAt: string | null;
+  deletedAt?: string | null;
+  lineage?: { relationshipToParent: string | null };
+  activeRunId: string | null;
+  pendingRuntimeRequest: { kind: string } | null;
+}
+
+export interface ShellProject {
+  id: string;
+  workspaceRoot: string;
+  defaultModelSelection?: ModelSelection | null;
+}
+
+/** The thread and project lists, kept current from `orchestration.subscribeShell`. */
+export class ShellState {
+  readonly projects = new Map<string, ShellProject>();
+  readonly threads = new Map<string, ShellThread>();
+
+  apply(value: unknown): void {
+    const item = value as {
+      kind: string;
+      snapshot?: { projects: ShellProject[]; threads: ShellThread[] };
+      project?: ShellProject;
+      projectId?: string;
+      thread?: ShellThread;
+      threadId?: string;
+      location?: string;
+      resolvedRepositoryIdentityRoots?: string[];
+    };
+    if (item.kind === 'snapshot' && item.snapshot && item.resolvedRepositoryIdentityRoots) {
+      // A follow-up that only fills in project details. It carries no threads.
+      item.snapshot.projects.forEach((p) => this.projects.set(p.id, p));
+    } else if (item.kind === 'snapshot' && item.snapshot) {
+      this.projects.clear();
+      this.threads.clear();
+      item.snapshot.projects.forEach((p) => this.projects.set(p.id, p));
+      item.snapshot.threads.forEach((t) => this.threads.set(t.id, t));
+    } else if (item.kind === 'project.updated' && item.project) {
+      this.projects.set(item.project.id, item.project);
+    } else if (item.kind === 'project.removed' && item.projectId) {
+      this.projects.delete(item.projectId);
+    } else if (item.kind === 'thread.updated' && item.thread) {
+      if (item.location === 'archive') {
+        this.threads.delete(item.thread.id);
+      } else {
+        this.threads.set(item.thread.id, item.thread);
+      }
+    } else if (item.kind === 'thread.removed' && item.threadId) {
+      this.threads.delete(item.threadId);
+    }
+  }
+
+  /** A project's own threads, newest first. */
+  threadsOf(projectId: string): ShellThread[] {
+    return [...this.threads.values()]
+      .filter((t) => t.projectId === projectId && !t.archivedAt && !t.deletedAt)
+      .filter((t) => t.lineage?.relationshipToParent !== 'subagent')
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+}
+
+export interface Item {
+  id: string;
+  type: string;
+  ordinal: number;
+  status: string;
+  runId: string | null;
+  title?: string | null;
+  text?: string;
+  /** command_execution: the command. dynamic_tool: its arguments. */
+  input?: unknown;
+  output?: unknown;
+  /** T3 leaves output out of the stream; ask for the item to get it. */
+  outputOmitted?: boolean;
+  fileName?: string;
+  additions?: number;
+  deletions?: number;
+  message?: string;
+  toolName?: string | null;
+  markdown?: string;
+  steps?: unknown[];
+  requestId?: string;
+  requestKind?: string;
+  prompt?: string;
+  reason?: string;
+  questions?: { question: string }[];
+}
+
+interface Run {
+  id: string;
+  ordinal: number;
+  status: string;
+}
+
+/** One open thread, kept current from `orchestration.subscribeThread`. */
+export class ThreadState {
+  private readonly items = new Map<string, Item>();
+  private readonly runs = new Map<string, Run>();
+  private readonly requests = new Map<string, string>();
+  private readonly outputs = new Map<string, unknown>();
+  loaded = false;
+
+  apply(value: unknown): void {
+    const update = value as {
+      kind: string;
+      projection?: {
+        turnItems: Item[];
+        visibleTurnItems?: { item: Item }[];
+        runs: Run[];
+        runtimeRequests: { id: string; status: string }[];
+      };
+      event?: { type: string; payload: unknown };
+    };
+    if (update.kind === 'snapshot' && update.projection) {
+      this.items.clear();
+      this.runs.clear();
+      this.requests.clear();
+      const visible = update.projection.visibleTurnItems?.map((v) => v.item);
+      (visible ?? update.projection.turnItems).forEach((i) => this.items.set(i.id, i));
+      update.projection.runs.forEach((r) => this.runs.set(r.id, r));
+      update.projection.runtimeRequests.forEach((r) => this.requests.set(r.id, r.status));
+      this.loaded = true;
+      return;
+    }
+    const event = update.kind === 'event' ? update.event : undefined;
+    if (event?.type === 'turn-item.updated') {
+      const item = event.payload as Item;
+      this.items.set(item.id, item);
+    } else if (event?.type === 'run.created' || event?.type === 'run.updated') {
+      const run = event.payload as Run;
+      this.runs.set(run.id, run);
+    } else if (event?.type === 'runtime-request.updated') {
+      const request = event.payload as { id: string; status: string };
+      this.requests.set(request.id, request.status);
+    }
+  }
+
+  /** Keeps an output fetched on request, which later updates of the item don't repeat. */
+  keepOutput(itemId: string, output: unknown): void {
+    this.outputs.set(itemId, output);
+  }
+
+  /** What to show, oldest first. Rolled back turns are left out. */
+  list(): Item[] {
+    return [...this.items.values()]
+      .filter((i) => this.runs.get(i.runId ?? '')?.status !== 'rolled_back')
+      .map((i) => (this.outputs.has(i.id) ? { ...i, output: this.outputs.get(i.id), outputOmitted: false } : i))
+      .sort((a, b) => a.ordinal - b.ordinal);
+  }
+
+  /** The run that Stop should interrupt: the working one, ahead of any queued behind it. */
+  get activeRunId(): string | undefined {
+    const active = [...this.runs.values()].filter((r) => ACTIVE_RUN.includes(r.status));
+    active.sort((a, b) => Number(a.status === 'queued') - Number(b.status === 'queued') || a.ordinal - b.ordinal);
+    return active[0]?.id;
+  }
+
+  /** Whether T3 is still waiting for an answer to this request. */
+  isPending(requestId: string): boolean {
+    return this.requests.get(requestId) === 'pending';
+  }
+}

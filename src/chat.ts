@@ -1,0 +1,523 @@
+// The chat tab in the secondary side bar. It holds the connection and the token; the page in
+// media/ only draws what it is sent and reports clicks.
+import * as vscode from 'vscode';
+import { randomBytes, randomUUID } from 'crypto';
+import {
+  ACCESS,
+  exchangePairing,
+  Item,
+  LiveConnection,
+  Model,
+  ModelSelection,
+  modelsFrom,
+  SCOPES,
+  ShellState,
+  ThreadState,
+} from './live';
+import { SignInRequired, Token } from './mcp';
+import { openT3 } from './browser';
+import { T3Server } from './server';
+import { samePath, serverKey } from './threads';
+
+const CLIENT_LABEL = 'Skírnir chat for VS Code';
+const RETRY_MS = 3000;
+const DRAW_MS = 60;
+/** Older items are left to T3's own page. */
+const SHOWN_ITEMS = 200;
+const SHOWN_CHARS = 20_000;
+/** The model and access last used to start a thread in this folder. */
+const CHOICE = 'chatChoice';
+
+type Choice = ModelSelection & { access: string };
+
+type Screen =
+  | { name: 'stopped' | 'connect' | 'noProject' | 'connecting' }
+  | { name: 'error'; message: string }
+  | { name: 'chat' };
+
+export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
+  private view?: vscode.WebviewView;
+  private connection?: LiveConnection;
+  private shell = new ShellState();
+  private thread = new ThreadState();
+  private threadId?: string;
+  private models: Model[] = [];
+  /** A thread just started here, which the list may not show yet. */
+  private launched?: string;
+  private leaveThread?: () => void;
+  private screen: Screen = { name: 'connecting' };
+  private opening = false;
+  private retry?: NodeJS.Timeout;
+  private drawing?: NodeJS.Timeout;
+  private readonly disposables: vscode.Disposable[] = [];
+
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly server: T3Server,
+    private readonly output: vscode.OutputChannel
+  ) {
+    this.disposables.push(
+      vscode.window.registerWebviewViewProvider('skirnir.chat', this),
+      server.onDidChange(() => void this.open()),
+      vscode.workspace.onDidChangeWorkspaceFolders(() => {
+        this.show(undefined);
+        this.draw();
+      })
+    );
+  }
+
+  dispose(): void {
+    this.disconnect();
+    this.disposables.forEach((d) => d.dispose());
+  }
+
+  resolveWebviewView(view: vscode.WebviewView): void {
+    this.view = view;
+    const media = vscode.Uri.joinPath(this.context.extensionUri, 'media');
+    view.webview.options = { enableScripts: true, localResourceRoots: [media] };
+    view.webview.html = page(view.webview, media);
+    view.webview.onDidReceiveMessage((message) => void this.receive(message));
+    view.onDidChangeVisibility(() => (view.visible ? void this.open() : this.disconnect()));
+    view.onDidDispose(() => {
+      this.view = undefined;
+      this.disconnect();
+    });
+  }
+
+  /** Removes the stored sign-in. The access itself is revoked in T3's settings. */
+  async forget(): Promise<void> {
+    const base = this.base();
+    if (base) {
+      await this.context.secrets.delete(await this.secretName(base));
+    }
+    this.disconnect();
+    await this.open();
+  }
+
+  private base(): string | undefined {
+    return this.server.url && new URL(this.server.url).origin;
+  }
+
+  private async secretName(base: string): Promise<string> {
+    return `live:${await serverKey(base)}`;
+  }
+
+  /** Connects if the view is showing and a sign-in is stored; otherwise says what is missing. */
+  private async open(): Promise<void> {
+    if (!this.view?.visible || this.opening) {
+      return;
+    }
+    clearTimeout(this.retry);
+    this.opening = true;
+    try {
+      await this.server.attach();
+      const base = this.base();
+      if (!base) {
+        this.disconnect();
+        // T3 may be started elsewhere, so keep looking while the view is open.
+        this.later();
+        return this.become({ name: 'stopped' });
+      }
+      if (this.connection) {
+        return this.draw();
+      }
+      const stored = await this.context.secrets.get(await this.secretName(base));
+      const token = stored ? (JSON.parse(stored) as Token) : undefined;
+      if (!token || token.expiresAt < Date.now()) {
+        return this.become({ name: 'connect' });
+      }
+      this.become({ name: 'connecting' });
+      const connection: LiveConnection = await LiveConnection.open(base, token.accessToken, () => this.lost(connection));
+      if (!this.view?.visible) {
+        return connection.close();
+      }
+      this.connection = connection;
+      this.shell = new ShellState();
+      connection.subscribe(
+        'orchestration.subscribeShell',
+        {},
+        (value) => {
+          this.shell.apply(value);
+          this.screen = { name: this.project() ? 'chat' : 'noProject' };
+          this.draw();
+        },
+        (error) => this.failed(error)
+      );
+      if (this.threadId) {
+        this.follow(this.threadId);
+      }
+      connection.call('server.getConfig', {}).then(
+        (config) => {
+          this.models = modelsFrom(config);
+          this.draw();
+        },
+        // Reading and replying still work; only starting a thread needs the models.
+        (error: Error) => this.output.appendLine(`[skirnir] Chat: couldn't list models: ${error.message}`)
+      );
+    } catch (err) {
+      if (err instanceof SignInRequired) {
+        const base = this.base();
+        if (base) {
+          await this.context.secrets.delete(await this.secretName(base));
+        }
+        this.become({ name: 'connect' });
+      } else {
+        await this.server.detachIfGone();
+        this.failed(err as Error);
+        this.later();
+      }
+    } finally {
+      this.opening = false;
+    }
+  }
+
+  private lost(connection: LiveConnection): void {
+    // A socket we closed ourselves has already been let go.
+    if (this.connection !== connection) {
+      return;
+    }
+    this.connection = undefined;
+    this.leaveThread = undefined;
+    this.become({ name: 'connecting' });
+    this.later();
+  }
+
+  private later(): void {
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => void this.open(), RETRY_MS);
+  }
+
+  private disconnect(): void {
+    clearTimeout(this.retry);
+    const connection = this.connection;
+    this.connection = undefined;
+    this.leaveThread = undefined;
+    connection?.close();
+  }
+
+  private failed(error: Error): void {
+    this.output.appendLine(`[skirnir] Chat: ${error.message}`);
+    this.become({ name: 'error', message: error.message });
+  }
+
+  private become(screen: Screen): void {
+    this.screen = screen;
+    this.draw();
+  }
+
+  /** Pairs with T3, asking for no more than the chat needs. Only ever runs from a click. */
+  private async signIn(): Promise<void> {
+    const base = new URL(await this.server.start()).origin;
+    const configured = vscode.workspace.getConfiguration('skirnir').get<string>('serverUrl', '').trim();
+    let credential: string | undefined;
+    if (configured) {
+      // The server may be on another machine, where our command can't reach it.
+      const link = await vscode.window.showInputBox({
+        title: 'Connect the chat to T3',
+        prompt: 'Paste a pairing link from "t3 pair" on the server',
+        password: true,
+        ignoreFocusOut: true,
+      });
+      if (!link) {
+        return;
+      }
+      credential = /#token=([^&\s]+)/.exec(link)?.[1] ?? link.trim();
+    } else {
+      credential = await this.server.createClientCredential(SCOPES.split(' '), CLIENT_LABEL);
+    }
+    const token = await exchangePairing(base, credential, CLIENT_LABEL);
+    await this.context.secrets.store(await this.secretName(base), JSON.stringify(token));
+    this.output.appendLine(`[skirnir] Chat connected to ${base} with: ${SCOPES}.`);
+    this.disconnect();
+    await this.open();
+  }
+
+  private project() {
+    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    return folder ? [...this.shell.projects.values()].find((p) => samePath(p.workspaceRoot, folder)) : undefined;
+  }
+
+  /** Switches the open thread. */
+  private show(threadId: string | undefined): void {
+    if (threadId === this.threadId) {
+      return;
+    }
+    this.leaveThread?.();
+    this.leaveThread = undefined;
+    this.threadId = threadId;
+    this.thread = new ThreadState();
+    if (threadId) {
+      this.follow(threadId);
+    }
+    this.draw();
+  }
+
+  private follow(threadId: string): void {
+    this.leaveThread = this.connection?.subscribe(
+      'orchestration.subscribeThread',
+      { threadId },
+      (value) => {
+        this.thread.apply(value);
+        this.draw();
+      },
+      (error) => this.failed(error)
+    );
+  }
+
+  /** Messages from the page. Everything is checked against what we hold, not taken on trust. */
+  private async receive(message: { type: string; threadId?: string; requestId?: string; itemId?: string; text?: string; decision?: string; model?: string; access?: string }) {
+    try {
+      const threadId = this.threadId;
+      switch (message.type) {
+        case 'ready':
+          this.draw();
+          return await this.open();
+        case 'start':
+          await this.server.start();
+          return await this.open();
+        case 'connect':
+          return await this.signIn();
+        case 'retry':
+          this.disconnect();
+          return await this.open();
+        case 'addProject':
+          return await this.server.addWorkspaceProject();
+        case 'select': {
+          const project = this.project();
+          const known = project && this.shell.threadsOf(project.id).some((t) => t.id === message.threadId);
+          return this.show(known ? message.threadId : undefined);
+        }
+        case 'openInT3':
+          return await openT3(this.context, this.server, threadId ? { path: await this.threadPath(threadId) } : {});
+        case 'send': {
+          const text = message.text?.trim();
+          if (!text || !this.connection) {
+            throw new Error('Not connected to T3, so nothing was sent.');
+          }
+          if (!threadId) {
+            return await this.launch(this.connection, text, message.model, message.access);
+          }
+          await this.connection.command({
+            type: 'message.dispatch',
+            createdBy: 'user',
+            creationSource: 'web',
+            threadId,
+            messageId: randomUUID(),
+            text,
+            attachments: [],
+            dispatchMode: { type: this.thread.activeRunId ? 'queue_after_active' : 'start_immediately' },
+          });
+          return await this.view?.webview.postMessage({ type: 'sent' });
+        }
+        case 'output': {
+          const thread = this.thread;
+          if (threadId && message.itemId && thread.list().some((i) => i.id === message.itemId && i.outputOmitted)) {
+            const result = (await this.connection?.call('orchestration.getTurnItem', {
+              threadId,
+              itemId: message.itemId,
+            })) as { item?: { output?: unknown } } | undefined;
+            thread.keepOutput(message.itemId, result?.item?.output ?? '(no output)');
+            this.draw();
+          }
+          return;
+        }
+        case 'stop': {
+          const runId = this.thread.activeRunId;
+          if (threadId && runId) {
+            await this.connection?.command({ type: 'run.interrupt', threadId, runId });
+          }
+          return;
+        }
+        case 'decide': {
+          const { requestId, decision } = message;
+          // Only a request this thread is waiting on, and only for the thread being shown.
+          if (!threadId || threadId !== message.threadId || !requestId || !this.thread.isPending(requestId)) {
+            throw new Error('That request is no longer waiting for an answer.');
+          }
+          if (decision !== 'accept' && decision !== 'decline') {
+            return;
+          }
+          this.output.appendLine(`[skirnir] Chat: ${decision} in thread ${threadId}.`);
+          await this.connection?.command({ type: 'runtime-request.respond', threadId, requestId, decision });
+          return;
+        }
+      }
+    } catch (err) {
+      const text = (err as Error).message;
+      this.output.appendLine(`[skirnir] Chat: ${text}`);
+      await this.view?.webview.postMessage({ type: 'problem', text });
+    }
+  }
+
+  /** Starts a thread in the open folder with its first message. */
+  private async launch(connection: LiveConnection, text: string, model?: string, access?: string): Promise<void> {
+    const project = this.project();
+    const chosen = this.models.find((m) => modelKey(m) === model);
+    if (!project || !chosen || !ACCESS.some((a) => a.value === access)) {
+      throw new Error('Choose a model and access level first. Is an agent signed in in T3?');
+    }
+    const modelSelection = { instanceId: chosen.instanceId, model: chosen.model };
+    await this.context.workspaceState.update(CHOICE, { ...modelSelection, access });
+    const threadId = randomUUID();
+    await connection.call('orchestration.launchThread', {
+      commandId: randomUUID(),
+      threadId,
+      projectId: project.id,
+      title: text.split('\n')[0].slice(0, 80),
+      generateTitle: true,
+      modelSelection,
+      runtimeMode: access,
+      interactionMode: 'default',
+      workspaceStrategy: { type: 'root' },
+      initialMessage: { messageId: randomUUID(), text, attachments: [] },
+    });
+    await this.view?.webview.postMessage({ type: 'sent' });
+    this.launched = threadId;
+    this.show(threadId);
+  }
+
+  /** What the new thread pickers offer, and what they start on. */
+  private newThreadChoices() {
+    const project = this.project();
+    const last = this.context.workspaceState.get<Choice>(CHOICE);
+    const recent = project && this.shell.threadsOf(project.id)[0]?.modelSelection;
+    const known = (selection?: ModelSelection | null) =>
+      selection && this.models.find((m) => modelKey(m) === modelKey(selection));
+    const model =
+      known(last) ??
+      known(project?.defaultModelSelection) ??
+      known(recent) ??
+      this.models.find((m) => m.isDefault) ??
+      this.models[0];
+    return {
+      models: this.models.map((m) => ({ value: modelKey(m), label: m.name, group: m.provider })),
+      model: model && modelKey(model),
+      access: ACCESS,
+      chosenAccess: last?.access ?? ACCESS[0].value,
+    };
+  }
+
+  private async threadPath(threadId: string): Promise<string> {
+    const response = await fetch(new URL('/.well-known/t3/environment', this.base()), {
+      signal: AbortSignal.timeout(3000),
+    });
+    const { environmentId } = (await response.json()) as { environmentId: string };
+    return `/${environmentId}/${encodeURIComponent(threadId)}`;
+  }
+
+  /** Sends the page what to show. Updates come in bursts, so they are gathered briefly. */
+  private draw(): void {
+    this.drawing ??= setTimeout(() => {
+      this.drawing = undefined;
+      void this.view?.webview.postMessage({ type: 'state', state: this.state() });
+    }, DRAW_MS);
+  }
+
+  private state() {
+    if (this.screen.name !== 'chat') {
+      return { screen: this.screen };
+    }
+    const project = this.project();
+    const threads = project ? this.shell.threadsOf(project.id) : [];
+    if (threads.some((t) => t.id === this.launched)) {
+      this.launched = undefined;
+    }
+    // A thread deleted or archived elsewhere is let go.
+    if (this.threadId && this.threadId !== this.launched && !threads.some((t) => t.id === this.threadId)) {
+      this.leaveThread?.();
+      this.leaveThread = undefined;
+      this.threadId = undefined;
+    }
+    const items = this.threadId ? this.thread.list() : [];
+    return {
+      screen: this.screen,
+      threads: threads.map((t) => ({
+        id: t.id,
+        title: t.title,
+        needs: t.pendingRuntimeRequest !== null,
+        working: t.activeRunId !== null,
+      })),
+      threadId: this.threadId,
+      start: this.threadId ? undefined : this.newThreadChoices(),
+      loading: Boolean(this.threadId) && !this.thread.loaded,
+      working: Boolean(this.threadId && this.thread.activeRunId),
+      earlier: items.length > SHOWN_ITEMS,
+      items: items.slice(-SHOWN_ITEMS).map((item) => this.slim(item)),
+    };
+  }
+
+  /** The parts of an item the page draws, cut to size. What is being approved is never cut. */
+  private slim(item: Item) {
+    const cut = (value: unknown) => {
+      if (value === undefined || value === null) {
+        return undefined;
+      }
+      const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+      return text.length > SHOWN_CHARS ? `${text.slice(0, SHOWN_CHARS)}\n… (cut off; open in T3 for the rest)` : text;
+    };
+    return {
+      id: item.id,
+      type: item.type,
+      status: item.status,
+      title: item.title ?? undefined,
+      text: cut(item.text ?? item.markdown),
+      input: cut(item.input),
+      output: cut(item.output),
+      outputOmitted: item.outputOmitted,
+      note: cut(item.message),
+      fileName: item.fileName,
+      additions: item.additions,
+      deletions: item.deletions,
+      toolName: item.toolName ?? undefined,
+      steps: cut(item.steps),
+      questions: item.questions?.map((q) => q.question),
+      requestId: item.requestId,
+      requestKind: item.requestKind,
+      prompt: item.prompt,
+      reason: item.reason,
+      // T3 can go on listing a request as waiting after its run was stopped.
+      pending: Boolean(item.requestId && this.thread.isPending(item.requestId)) && !['completed', 'cancelled', 'failed'].includes(item.status),
+    };
+  }
+}
+
+function modelKey(selection: ModelSelection): string {
+  return `${selection.instanceId}\n${selection.model}`;
+}
+
+function page(webview: vscode.Webview, media: vscode.Uri): string {
+  const nonce = randomBytes(16).toString('base64');
+  const file = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(media, name)).toString();
+  // No images, links or outside resources: what an agent writes can't make the page load anything.
+  const policy = `default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'`;
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="${policy}">
+<link rel="stylesheet" href="${file('chat.css')}">
+</head>
+<body>
+<header id="bar" hidden>
+  <select id="threads" aria-label="Thread"></select>
+  <button id="new" class="quiet" title="New thread">＋</button>
+  <button id="open" class="quiet" title="Open in T3">↗</button>
+</header>
+<main id="log" aria-live="polite"></main>
+<p id="problem" role="alert" hidden></p>
+<footer id="composer" hidden>
+  <textarea id="input" rows="3"></textarea>
+  <div id="start" class="row" hidden>
+    <select id="model" aria-label="Model"></select>
+    <select id="access" aria-label="Access" title="What the agent may do without asking"></select>
+  </div>
+  <div class="row">
+    <span id="working" hidden>Working…</span>
+    <button id="stop" class="quiet" hidden>Stop</button>
+    <button id="send">Send</button>
+  </div>
+</footer>
+<script nonce="${nonce}" src="${file('chat.js')}"></script>
+</body>
+</html>`;
+}

@@ -591,19 +591,23 @@ async function ask(question: Question): Promise<string | string[] | undefined> {
  * is known by its T3 environment instead. A server elsewhere stays tied to its address.
  */
 async function secretKey(base: string): Promise<string> {
+  return `mcpToken:${await serverKey(base)}`;
+}
+
+export async function serverKey(base: string): Promise<string> {
   if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(base).hostname)) {
-    return addressKey(base);
+    return base;
   }
   const response = await fetch(new URL('/.well-known/t3/environment', base), { signal: AbortSignal.timeout(3000) });
   const { environmentId } = (await response.json()) as { environmentId?: string };
-  return environmentId ? `mcpToken:env:${environmentId}` : addressKey(base);
+  return environmentId ? `env:${environmentId}` : base;
 }
 
 function addressKey(base: string): string {
   return `mcpToken:${base}`;
 }
 
-function samePath(a: string, b: string): boolean {
+export function samePath(a: string, b: string): boolean {
   const normal = (p: string) => {
     const trimmed = p.replace(/\\/g, '/').replace(/\/+$/, '');
     return process.platform === 'win32' ? trimmed.toLowerCase() : trimmed;

@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { T3Server } from './server';
 import { openT3 } from './browser';
+import { ChatView } from './chat';
 import { Thread, ThreadsView } from './threads';
 
 let server: T3Server | undefined;
@@ -38,6 +39,7 @@ export function activate(context: vscode.ExtensionContext): void {
   updateStatus();
 
   const threads = new ThreadsView(context, t3, output);
+  const chat = new ChatView(context, t3, output);
 
   const withErrors = <A extends unknown[]>(fn: (...args: A) => Promise<unknown>) => async (...args: A) => {
     try {
@@ -74,6 +76,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('skirnir.openInBrowser', withErrors(() => openT3(context, t3, { external: true }))),
     vscode.commands.registerCommand('skirnir.showOutput', () => output.show()),
     threads,
+    chat,
+    vscode.commands.registerCommand('skirnir.disconnectChat', withErrors(() => chat.forget())),
     vscode.commands.registerCommand('skirnir.signIn', withErrors(() => threads.signIn())),
     vscode.commands.registerCommand('skirnir.signOut', withErrors(() => threads.signOut())),
     vscode.commands.registerCommand('skirnir.refreshThreads', withErrors(() => threads.refresh())),

@@ -1,0 +1,314 @@
+// The chat page. Agent output is only ever added as text, never as HTML.
+(function () {
+  const vscode = acquireVsCodeApi();
+  const byId = (id) => document.getElementById(id);
+  const bar = byId('bar');
+  const select = byId('threads');
+  const log = byId('log');
+  const composer = byId('composer');
+  const input = byId('input');
+  const model = byId('model');
+  const access = byId('access');
+  const problem = byId('problem');
+  /** Drawn items by id, so unchanged ones keep their place, selection and open state. */
+  const drawn = new Map();
+  /** Requests already answered here, so a button can't be pressed twice. */
+  const answered = new Set();
+  let threadId;
+  let sending = false;
+
+  const post = (type, more) => vscode.postMessage({ type, ...more });
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function button(text, onClick, className) {
+    const node = el('button', className, text);
+    node.addEventListener('click', onClick);
+    return node;
+  }
+
+  /** Makes hidden characters visible, so a command can't be made to look like another one. */
+  const plain = (text) =>
+    String(text).replace(
+      /[\u0000-\u0008\u000b-\u001f\u007f​-‏‪-‮⁦-⁩﻿]/g,
+      (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')
+    );
+
+  /** Just enough Markdown to read comfortably: code blocks, inline code and bold. */
+  function markdown(text) {
+    const root = el('div', 'md');
+    text.split(/^[ \t]*(```[^\n]*)$/m).reduce((inCode, part) => {
+      if (part.startsWith('```')) return !inCode;
+      if (inCode) {
+        root.append(el('pre', undefined, part.replace(/^\n|\n$/g, '')));
+      } else if (part.trim()) {
+        const paragraph = el('div', 'text');
+        for (const piece of part.trim().split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/)) {
+          if (/^`.+`$/.test(piece)) paragraph.append(el('code', undefined, piece.slice(1, -1)));
+          else if (/^\*\*.+\*\*$/.test(piece)) paragraph.append(el('strong', undefined, piece.slice(2, -2)));
+          else paragraph.append(piece);
+        }
+        root.append(paragraph);
+      }
+      return inCode;
+    }, false);
+    return root;
+  }
+
+  function fold(summary, body, status) {
+    const node = el('details', 'tool ' + status);
+    node.append(el('summary', undefined, summary));
+    if (body) node.append(el('pre', undefined, body));
+    return node;
+  }
+
+  /** The command inside a shell wrapper, for one-line summaries. Approvals show everything. */
+  function inner(command) {
+    const first = command.split('\n')[0];
+    return /(?:pwsh|powershell|bash|zsh|sh|cmd)(?:\.exe)?"?\s+(?:-Command|-lc|-c|\/c)\s+(['"]?)(.+)\1$/i.exec(first)?.[2] ?? first;
+  }
+
+  function approval(item) {
+    if (!item.pending) {
+      const outcome = item.status === 'completed' ? 'approved' : item.status === 'cancelled' ? 'not approved' : item.status;
+      return fold(`Approval ${outcome}: ${inner(plain(item.prompt ?? item.requestKind ?? ''))}`, plain(item.prompt ?? ''), item.status);
+    }
+    const card = el('section', 'approval');
+    card.append(el('strong', undefined, `Approval needed: ${item.requestKind ?? 'action'}`));
+    if (item.reason) card.append(el('div', 'text', plain(item.reason)));
+    if (item.prompt) card.append(el('pre', undefined, plain(item.prompt)));
+    if (!answered.has(item.requestId)) {
+      const row = el('div', 'row');
+      const decide = (decision) => () => {
+        answered.add(item.requestId);
+        row.querySelectorAll('button').forEach((b) => (b.disabled = true));
+        post('decide', { threadId, requestId: item.requestId, decision });
+      };
+      row.append(button('Deny', decide('decline'), 'quiet'), button('Approve', decide('accept')));
+      card.append(row);
+    } else {
+      card.append(el('div', 'muted', 'Answer sent…'));
+    }
+    return card;
+  }
+
+  function draw(item) {
+    switch (item.type) {
+      case 'user_message': {
+        const node = el('div', 'user');
+        node.append(el('div', 'text', item.text ?? ''));
+        return node;
+      }
+      case 'assistant_message':
+        return markdown(item.text ?? '');
+      case 'reasoning':
+        return item.text ? fold('Thinking', item.text, item.status) : null;
+      case 'command_execution': {
+        const command = item.input ?? item.title ?? 'command';
+        const body = item.output ? `${command}\n\n${item.output}` : command;
+        const verb = { completed: 'Ran', running: 'Running', waiting: 'Waiting', cancelled: 'Not run', failed: 'Failed' };
+        // T3 titles its own steps, such as preparing the workspace.
+        const summary = item.title ?? `${verb[item.status] ?? item.status}: ${inner(command)}`;
+        const node = fold(summary, body, item.status);
+        if (item.outputOmitted) {
+          node.addEventListener('toggle', () => node.open && post('output', { itemId: item.id }));
+        }
+        return node;
+      }
+      case 'file_change':
+        return el('div', 'muted', `Changed ${item.fileName} +${item.additions ?? 0} −${item.deletions ?? 0}`);
+      case 'dynamic_tool':
+      {
+        const node = fold(
+          `Tool: ${item.toolName ?? item.title ?? 'unnamed'}`,
+          [item.input, item.output].filter(Boolean).join('\n\n'),
+          item.status
+        );
+        if (item.outputOmitted) {
+          node.addEventListener('toggle', () => node.open && post('output', { itemId: item.id }));
+        }
+        return node;
+      }
+      case 'proposed_plan':
+        return markdown(item.text ?? '');
+      case 'todo_list':
+        return fold('Plan', item.steps ?? '', item.status);
+      case 'approval_request':
+        return approval(item);
+      case 'user_input_request': {
+        const card = el('section', 'approval');
+        card.append(el('strong', undefined, 'The agent asked a question'));
+        for (const question of item.questions ?? []) card.append(el('div', 'text', question));
+        if (item.status !== 'completed') card.append(button('Answer in T3', () => post('openInT3'), 'quiet'));
+        return card;
+      }
+      case 'checkpoint':
+        return null;
+      default:
+        return el('div', 'muted', item.title || item.note || item.type.replace(/_/g, ' '));
+    }
+  }
+
+  function drawItems(items, earlier) {
+    const atBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+    const nodes = [];
+    if (earlier) nodes.push(el('div', 'muted', 'Older messages: open the thread in T3.'));
+    for (const item of items) {
+      const key = JSON.stringify(item) + answered.has(item.requestId);
+      let entry = drawn.get(item.id);
+      if (!entry || entry.key !== key) {
+        const node = draw(item);
+        // Keep an opened fold open while its text grows.
+        if (node && entry?.node?.open) node.open = true;
+        entry = { key, node };
+        drawn.set(item.id, entry);
+      }
+      if (entry.node) nodes.push(entry.node);
+    }
+    // Only move what changed, so reading and selecting aren't disturbed.
+    nodes.forEach((node, i) => {
+      if (log.children[i] !== node) log.insertBefore(node, log.children[i] ?? null);
+    });
+    while (log.children.length > nodes.length) log.lastChild.remove();
+    if (atBottom) log.scrollTop = log.scrollHeight;
+  }
+
+  function notice(text, label, type) {
+    const node = el('div', 'notice');
+    node.append(el('p', undefined, text));
+    if (label) node.append(button(label, () => post(type)));
+    return node;
+  }
+
+  const NOTICES = {
+    stopped: () => notice('T3 is not running.', 'Start T3', 'start'),
+    connect: () =>
+      notice(
+        'Connect once to chat with T3 here. Skírnir asks to read and operate threads, which includes approving what an agent wants to do. It only approves when you click.',
+        'Connect',
+        'connect'
+      ),
+    noProject: () => notice("This folder isn't a T3 project yet.", 'Add It', 'addProject'),
+    connecting: () => notice('Connecting to T3…'),
+    error: (screen) => notice(screen.message, 'Try Again', 'retry'),
+  };
+
+  /** Fills the pickers once per list, so a later update doesn't undo a choice. */
+  function drawChoices(start) {
+    const signature = JSON.stringify(start.models);
+    if (model.dataset.signature === signature && access.options.length) return;
+    const groups = new Map();
+    for (const item of start.models) {
+      if (!groups.has(item.group)) {
+        const group = el('optgroup');
+        group.label = item.group;
+        groups.set(item.group, group);
+      }
+      groups.get(item.group).append(new Option(item.label, item.value));
+    }
+    model.replaceChildren(...(groups.size ? groups.values() : [new Option('Loading models…', '')]));
+    model.dataset.signature = signature;
+    if (start.model) model.value = start.model;
+    if (!access.options.length) {
+      access.replaceChildren(...start.access.map((a) => new Option(a.label, a.value)));
+      access.value = start.chosenAccess;
+    }
+  }
+
+  function render(state) {
+    const chat = state.screen.name === 'chat';
+    bar.hidden = !chat;
+    composer.hidden = !chat;
+    if (!chat) {
+      threadId = undefined;
+      drawn.clear();
+      log.replaceChildren(NOTICES[state.screen.name](state.screen));
+      return;
+    }
+    if (state.threadId !== threadId || log.querySelector('.notice')) {
+      threadId = state.threadId;
+      drawn.clear();
+      log.replaceChildren();
+      input.value = '';
+      sending = false;
+      problem.hidden = true;
+    }
+    const options = [new Option('New thread', '')];
+    for (const thread of state.threads) {
+      const mark = thread.needs ? '● needs you: ' : thread.working ? '… ' : '';
+      options.push(new Option(mark + thread.title, thread.id));
+    }
+    const signature = JSON.stringify(state.threads);
+    // Rebuilding the list would close it while someone is choosing.
+    if (select.dataset.signature !== signature) {
+      select.replaceChildren(...options);
+      select.dataset.signature = signature;
+    }
+    select.value = state.threadId ?? '';
+    byId('working').hidden = !state.working;
+    byId('stop').hidden = !state.working;
+    byId('send').textContent = !state.threadId ? 'Start' : state.working ? 'Queue' : 'Send';
+    byId('start').hidden = !state.start;
+    input.placeholder = state.threadId
+      ? 'Reply (Enter to send, Shift+Enter for a new line)'
+      : 'What should the agent do? (Enter to start)';
+    if (state.start) drawChoices(state.start);
+
+    if (!state.threadId) {
+      const list = el('div', 'notice');
+      for (const thread of state.threads.slice(0, 10)) {
+        const label = (thread.needs ? '● ' : '') + thread.title;
+        list.append(button(label, () => post('select', { threadId: thread.id }), 'quiet row-button'));
+      }
+      if (!state.threads.length) list.append(el('p', 'muted', 'No threads for this folder yet. Type below to start one.'));
+      log.replaceChildren(list);
+    } else if (state.loading) {
+      log.replaceChildren(el('div', 'muted', 'Loading…'));
+      drawn.clear();
+    } else {
+      drawItems(state.items, state.earlier);
+    }
+  }
+
+  function send() {
+    if (sending || !input.value.trim()) return;
+    sending = true;
+    problem.hidden = true;
+    post('send', { text: input.value, model: model.value, access: access.value });
+  }
+
+  select.addEventListener('change', () => post('select', { threadId: select.value }));
+  byId('new').addEventListener('click', () => {
+    post('select', { threadId: '' });
+    input.focus();
+  });
+  byId('open').addEventListener('click', () => post('openInT3'));
+  byId('send').addEventListener('click', send);
+  byId('stop').addEventListener('click', () => post('stop'));
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      send();
+    }
+  });
+
+  window.addEventListener('message', ({ data }) => {
+    if (data.type === 'state') {
+      render(data.state);
+    } else if (data.type === 'sent') {
+      input.value = '';
+      sending = false;
+    } else if (data.type === 'problem') {
+      problem.textContent = data.text;
+      problem.hidden = false;
+      sending = false;
+      answered.clear();
+    }
+  });
+  post('ready');
+})();

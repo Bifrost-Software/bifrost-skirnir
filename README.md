@@ -16,8 +16,18 @@ To install it in your normal VS Code:
 
 ```powershell
 npm run package
-code --install-extension skirnir-0.3.9.vsix
+code --install-extension skirnir-0.4.0.vsix
 ```
+
+## Chat tab
+
+Skírnir has a tab in the secondary side bar, beside the other AI chats. Type in the box to start a thread, choosing its model and access (**Supervised** unless you change it), or choose one of the open folder's threads to read it as it is written, reply, stop a run, and **Approve** or **Deny** what the agent asks to do. A reply sent while the agent is working is queued.
+
+Click **Connect** once. Skírnir pairs with T3 asking for two permissions only: read threads, and operate threads. Operating includes approving, and Skírnir approves only when you click. The connection lasts 30 days. **Skírnir: Disconnect Chat** forgets it in VS Code; to revoke it, use T3's **Settings → Sharing & access**. With `skirnir.serverUrl` set, Connect asks you to paste a pairing link.
+
+The tab uses the interface of T3's own app, which isn't documented. A T3 update can break it; the threads view and T3's page keep working if it does.
+
+Not in the chat yet: changing a thread's model or access, attaching files, and answering the agent's questions (the card opens T3).
 
 ## Threads view
 
@@ -29,7 +39,7 @@ Click **Sign In** once. T3 asks which access to give and preselects **Read only*
 - The level you pick is the most a thread started from VS Code may do, and T3 refuses replies to threads that run with more.
 - Sign-in lasts 30 days. Revoke it in T3 under **Settings → Sharing & access**.
 
-Approving a command or file change isn't possible from outside T3. A bell marks such a thread; its **Answer or Approve** button opens it in T3's page.
+T3's MCP interface, which this view uses, can't approve a command or file change. A bell marks such a thread; approve it in the chat tab, or use **Answer or Approve** to open it in T3's page.
 
 ## Commands
 
@@ -39,6 +49,7 @@ Approving a command or file change isn't possible from outside T3. A bell marks 
 | Skírnir: Pair Browser Again | Logs the browser in again, if T3 shows its pairing screen |
 | Skírnir: Start / Stop / Restart Server | Manage the server for this workspace |
 | Skírnir: Open in External Browser | Same UI in your normal browser |
+| Skírnir: Disconnect Chat | Forgets the chat tab's connection |
 | Skírnir: Show Server Output | T3's log. It contains login tokens, so don't share it |
 
 ## Settings
@@ -63,12 +74,14 @@ If you leave the three commands at their defaults and an installed `t3` exists (
 1. Otherwise `server.ts` runs `skirnir.command` in the workspace folder and waits for T3's `Pairing URL:` line.
 2. `browser.ts` opens that one-time link the first time, which logs the browser in. After that it opens the plain address.
 3. The threads view talks to the same server through T3's documented MCP interface (`mcp.ts`, `threads.ts`).
-4. Once you start T3, open it, or open the threads view, it adds the first workspace folder with `skirnir.projectCommand`.
-5. Closing VS Code kills the process tree of a server the extension started (`taskkill /T` on Windows).
+4. The chat tab follows threads over the WebSocket T3's own app uses (`live.ts`, `chat.ts`, `media/chat.js`).
+5. Once you start T3, open it, or open the threads view, it adds the first workspace folder with `skirnir.projectCommand`.
+6. Closing VS Code kills the process tree of a server the extension started (`taskkill /T` on Windows).
 
 ## Limitations
 
-- **Full chat is a browser tab.** T3 forbids its served page from being embedded in a frame, so the activity bar shows a thread list and the full chat opens beside your editor.
+- **T3's full page is a browser tab.** T3 forbids it from being embedded in a frame, so it opens beside your editor. The chat tab is Skírnir's own and covers less.
+- **VS Code 1.106 or newer** is needed for the chat tab.
 - **Threads view updates** every 5 seconds while it is visible. It shows the 30 newest threads, and the first folder of a multi-folder workspace.
 - **Integrated browser.** The extension opens it with a command that isn't part of the VS Code extension API. If the command is missing, T3 opens in your normal browser.
 - **Desktop app says "This T3 home is unavailable"?** The extension's own server is running, and only one server can use T3's data. Run **Skírnir: Stop Server**, open the app, then click **Skírnir** again. Opening the app first avoids this.
