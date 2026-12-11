@@ -2,13 +2,40 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: a chat tab and your threads, and T3's own page in VS Code's browser.",
-  "version": "0.4.12",
-  "publisher": "milovanloon",
+  "version": "0.5.0",
+  "publisher": "bifrost-software",
   "repository": {
     "type": "git",
     "url": "https://github.com/Bifrost-Software/bifrost-skirnir.git"
   },
   "license": "MIT",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#0f2438",
+    "theme": "dark"
+  },
+  "preview": true,
+  "homepage": "https://github.com/Bifrost-Software/bifrost-skirnir#readme",
+  "bugs": {
+    "url": "https://github.com/Bifrost-Software/bifrost-skirnir/issues"
+  },
+  "keywords": [
+    "t3",
+    "t3 code",
+    "ai",
+    "agent",
+    "coding agent",
+    "chat",
+    "claude code",
+    "codex"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Skírnir runs the T3 command from your settings, which a workspace can change."
+    },
+    "virtualWorkspaces": false
+  },
   "engines": {
     "vscode": "^1.106.0"
   },
@@ -316,7 +343,7 @@
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.90.0",
-    "@vscode/vsce": "^3.0.0",
+    "@vscode/vsce": "^4.1.1",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
     "typescript": "^5.4.0",

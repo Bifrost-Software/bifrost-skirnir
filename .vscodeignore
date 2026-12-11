@@ -10,3 +10,11 @@ __.vscode/**
 
 .claude/**
 eslint.config.mjs
+
+.github/**
+scripts/**
+CONTRIBUTING.md
+RELEASING.md
+images/*.png
+!images/icon.png
+*.vsix

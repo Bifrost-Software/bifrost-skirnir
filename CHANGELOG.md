@@ -1,0 +1,106 @@
+# Changelog
+
+All notable changes to Skírnir.
+
+## 0.5.0 — 2026-12-11
+
+First version prepared for the Visual Studio Marketplace, as a preview.
+
+- Published by `bifrost-software`. If you installed an earlier `.vsix`, uninstall it first, then connect and sign in again.
+- When the chat can't reach T3, it offers **Open T3's Page** beside **Try Again**.
+- Declared unsupported in untrusted and virtual workspaces.
+- Added an icon, screenshots and a statement of what has been tested.
+- A daily check tells us when a T3 release changes the interface the chat uses.
+
+## 0.4.12 — 2026-12-10
+
+- Added tests, and split the chat's code by responsibility.
+
+## 0.4.11 — 2026-12-10
+
+- Answers show headings, lists, tables and quotes.
+- Many "needs a sign-in" notices fold into one line.
+
+## 0.4.10 — 2026-12-10
+
+- Approval requests offer T3's choices, such as **Allow this session**.
+
+## 0.4.9 — 2026-12-10
+
+- Fixed: **Open in T3** waits for the server before opening a thread.
+
+## 0.4.8 — 2026-12-10
+
+- Code cleanup, with no new features.
+
+## 0.4.7 — 2026-12-10
+
+- Paste or drop images in the chat tab.
+
+## 0.4.6 — 2026-12-10
+
+- Data from T3 is checked before use.
+
+## 0.4.5 — 2026-12-10
+
+- Choose a model's settings, such as reasoning effort, in the chat tab.
+
+## 0.4.4 — 2026-12-10
+
+- A count and a notification show a waiting agent while the chat tab is hidden.
+
+## 0.4.3 — 2026-12-10
+
+- Answer the agent's questions in the chat tab.
+
+## 0.4.2 — 2026-12-10
+
+- Attach files and selected code in the chat tab.
+
+## 0.4.1 — 2026-12-10
+
+- Change an open thread's model and access in the chat tab.
+
+## 0.4.0 — 2026-12-10
+
+- New chat tab in the secondary side bar.
+
+## 0.3.9 — 2026-12-10
+
+- Fixed: sign in when the forwarded port differs from the server's.
+
+## 0.3.8 — 2026-12-10
+
+- Finds the `t3` of the Linux installer, and keeps the sign-in when the port changes.
+
+## 0.3.7 — 2026-12-10
+
+- Says why **Stop Server** can't stop a server Skírnir didn't start.
+
+## 0.3.6 — 2026-12-10
+
+- Says what to do when T3 refuses for lack of access.
+
+## 0.3.5 — 2026-12-10
+
+- Connects to a running T3 server without a click.
+
+## 0.3.1 to 0.3.4 — 2026-12-10
+
+- Clearer send menu entry, and open questions shown on finished threads.
+
+## 0.3.0 — 2026-12-10
+
+- New Threads view. Renamed to Skírnir.
+
+## 0.2.2 — 2026-12-10
+
+- Uses an already running T3 server before starting one.
+
+## 0.2.1 — 2026-12-09
+
+- Uses the installed `t3` when `npx` isn't available.
+
+## 0.2.0 — 2026-12-09
+
+- First version: runs T3 for the workspace and opens its page in VS Code.

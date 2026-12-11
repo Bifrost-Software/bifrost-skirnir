@@ -364,7 +364,14 @@
       ),
     noProject: () => notice("This folder isn't a T3 project yet.", 'Add It', 'addProject'),
     connecting: () => notice('Connecting to T3…'),
-    error: (screen) => notice(screen.message, 'Try Again', 'retry'),
+    error: (screen) => {
+      // The chat uses an undocumented part of T3. T3's own page doesn't depend on it.
+      const fallback = button("Open T3's Page", () => post('openInT3'));
+      fallback.className = 'quiet';
+      const node = notice(screen.message, 'Try Again', 'retry');
+      node.append(' ', fallback);
+      return node;
+    },
   };
 
   /**

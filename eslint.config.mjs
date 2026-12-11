@@ -36,8 +36,8 @@ export default defineConfig(
     },
   },
   {
-    // Tests run in Node on the compiled code.
-    files: ['test/**/*.js'],
+    // Tests and scripts run in Node on the compiled code.
+    files: ['test/**/*.js', 'scripts/**/*.js'],
     extends: [js.configs.recommended],
     languageOptions: { sourceType: 'commonjs', globals: globals.node },
     rules: { 'prefer-const': 'error', 'no-var': 'error', eqeqeq: ['error', 'always'] },
