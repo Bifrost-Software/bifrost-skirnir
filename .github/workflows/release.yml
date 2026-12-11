@@ -1,16 +1,43 @@
 name: Release
 
-# Pushing a tag such as v0.5.0 builds that version and publishes it to the VS Code Marketplace.
-# Needs a Trusted Publishing policy for this file on the publisher's page; see RELEASING.md.
+# A new version number on main is a release: it is packaged, published to the VS Code Marketplace,
+# tagged and given a GitHub release. A push with an already released version does nothing.
+# Publishing stays off until the repository variable MARKETPLACE_PUBLISH is "true"; see RELEASING.md.
 on:
   push:
-    tags: ['v*']
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: release
+
 jobs:
+  version:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.read.outputs.tag }}
+      is_new: ${{ steps.read.outputs.is_new }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # for the tags
+      - id: read
+        run: |
+          tag="v$(node -p 'require("./package.json").version')"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "is_new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_new=true" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: version
+    if: needs.version.outputs.is_new == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -18,25 +45,29 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - name: Check that the tag and package.json agree
-        run: |
-          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
       - run: npm ci
       # Lints and tests first.
       - run: npm run package
       - name: Check the chat against the current T3
         run: node scripts/t3-compat.js latest
+      - name: Take the release notes from the changelog
+        run: node scripts/release-notes.js > release-notes.md
       - uses: actions/upload-artifact@v7
         with:
-          name: vsix
-          path: '*.vsix'
+          name: release
+          path: |
+            *.vsix
+            release-notes.md
           if-no-files-found: error
 
   publish:
-    needs: build
+    needs: [version, build]
+    if: vars.MARKETPLACE_PUBLISH == 'true'
     runs-on: ubuntu-latest
+    # Limited to main in the repository's settings, and named in the Trusted Publishing policy.
+    environment: marketplace
     permissions:
-      contents: write # for the GitHub release
+      contents: write # for the tag and the GitHub release
       id-token: write # to sign in to the Marketplace without a stored token
     steps:
       - uses: actions/checkout@v7
@@ -47,8 +78,9 @@ jobs:
       - run: npm ci --ignore-scripts
       - uses: actions/download-artifact@v8
         with:
-          name: vsix
+          name: release
       - run: npx --no-install vsce publish --oidc --skip-duplicate --packagePath *.vsix
-      - run: gh release create "$GITHUB_REF_NAME" *.vsix --title "$GITHUB_REF_NAME" --notes "See CHANGELOG.md."
+      - run: gh release create "$TAG" *.vsix --target "$GITHUB_SHA" --title "$TAG" --notes-file release-notes.md
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
