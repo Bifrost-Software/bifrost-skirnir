@@ -1,5 +1,9 @@
 # Working on Skírnir
 
+## Making a change
+
+`main` is the default branch and is protected. Work on a branch named after its item (`EXT-28-thread-list`), start commit messages with that key, and open a pull request into `main`. It can be merged, squashed or rebased, once **CI / passed** is green.
+
 ## Build and run
 
 ```powershell
