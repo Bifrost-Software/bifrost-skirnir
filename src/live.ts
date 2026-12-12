@@ -317,14 +317,66 @@ export const MODES = [
   { value: 'plan', label: 'Plan' },
 ];
 
+/** The agents T3 can use right now, from `server.getConfig`. */
+function usableProviders(config: unknown): Readonly<Record<string, unknown>>[] {
+  return listOf(record(config).providers, isRecord).filter(
+    (p) => p.enabled !== false && p.installed !== false && record(p.auth).status !== 'unauthenticated'
+  );
+}
+
 /** The models of the agents T3 can use right now, from `server.getConfig`. */
 export function modelsFrom(config: unknown): Model[] {
-  const { providers, modelCapabilityProfiles } = record(config);
   // T3 may list settings shared by several models once, in these profiles.
-  const profiles = record(modelCapabilityProfiles);
-  return listOf(providers, isRecord)
-    .filter((p) => p.enabled !== false && p.installed !== false && record(p.auth).status !== 'unauthenticated')
-    .flatMap((p) => providerModels(p, profiles));
+  const profiles = record(record(config).modelCapabilityProfiles);
+  return usableProviders(config).flatMap((p) => providerModels(p, profiles));
+}
+
+/** A "/" command an agent offers, such as /compact. */
+export interface SlashCommand {
+  readonly name: string;
+  readonly description?: string;
+  /** What to type after the command. */
+  readonly hint?: string;
+}
+
+/** A skill an agent can be told to use with "$". */
+export interface Skill {
+  readonly name: string;
+  readonly label: string;
+  readonly description?: string;
+}
+
+export interface ProviderTools {
+  readonly commands: readonly SlashCommand[];
+  readonly skills: readonly Skill[];
+}
+
+function commandOf(value: Readonly<Record<string, unknown>>): SlashCommand[] {
+  const name = textOf(value.name)?.trim();
+  return name ? [{ name, description: textOf(value.description), hint: textOf(record(value.input).hint) }] : [];
+}
+
+function skillOf(value: Readonly<Record<string, unknown>>): Skill[] {
+  const name = textOf(value.name)?.trim();
+  if (!name || value.enabled === false) {
+    return [];
+  }
+  const description = textOf(value.shortDescription) ?? textOf(value.description);
+  return [{ name, label: textOf(value.displayName) ?? name, description }];
+}
+
+/** The "/" commands and "$" skills of each agent, by the id of the agent. Agents with neither are left out. */
+export function toolsFrom(config: unknown): Record<string, ProviderTools> {
+  const found: Record<string, ProviderTools> = {};
+  for (const provider of usableProviders(config)) {
+    const id = textOf(provider.instanceId);
+    const commands = listOf(provider.slashCommands, isRecord).flatMap(commandOf);
+    const skills = listOf(provider.skills, isRecord).flatMap(skillOf);
+    if (id && (commands.length || skills.length)) {
+      found[id] = { commands, skills };
+    }
+  }
+  return found;
 }
 
 function providerModels(provider: Readonly<Record<string, unknown>>, profiles: Readonly<Record<string, unknown>>): Model[] {

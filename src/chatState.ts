@@ -1,7 +1,7 @@
 // Builds what the chat page is sent to show. It only reads: nothing here changes the chat.
 // No VS Code imports, so it can be run and tested with plain Node.
 import { Choice, newThreadChoices, Picker, threadChoices } from './choices';
-import { Model, ShellProject, ShellState, ShellThread, ThreadState } from './live';
+import { Model, ProviderTools, ShellProject, ShellState, ShellThread, ThreadState } from './live';
 import { itemForPage, PageItem } from './pageData';
 
 /** Older items are left to T3's own page. */
@@ -19,6 +19,8 @@ export interface ChatSource {
   readonly thread: ThreadState;
   readonly threadId?: string;
   readonly models: readonly Model[];
+  /** The "/" commands and "$" skills of each agent, by the id of the agent. */
+  readonly tools?: Readonly<Record<string, ProviderTools>>;
   /** What was last used to start a thread in this folder. */
   readonly savedChoice?: Choice;
   /** What goes with the next message. */
@@ -91,6 +93,7 @@ export interface PageState {
   readonly folder?: string;
   readonly threadId?: string;
   readonly picker?: Picker;
+  readonly tools?: Readonly<Record<string, ProviderTools>>;
   readonly pending?: ChatSource['pending'];
   readonly isLoading?: boolean;
   readonly isWorking?: boolean;
@@ -136,6 +139,7 @@ export function pageState(source: ChatSource): PageState {
     threadId,
     // A thread of another folder can be the open one, so its settings come from the whole list.
     picker: picker(source, all),
+    tools: source.tools,
     pending: source.pending,
     isLoading: Boolean(threadId) && !thread.isLoaded,
     isWorking: Boolean(threadId && thread.activeRunId),

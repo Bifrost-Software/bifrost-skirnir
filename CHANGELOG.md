@@ -2,6 +2,11 @@
 
 All notable changes to Skírnir.
 
+## 0.15.0 — 2026-12-12
+
+- The message box completes T3's commands and skills. Type `/` at the start of a message for the agent's slash commands (such as `/compact`), or `$` anywhere for its skills. Arrow keys move, Enter or Tab take the choice, Escape closes the list. The list follows the model chosen, and an agent that offers neither shows nothing.
+- The daily T3 check also covers the lists of commands and skills.
+
 ## 0.14.0 — 2026-12-12
 
 - **Build** or **Plan**: a new list next to the model and access lists chooses whether the agent does the work or only proposes a plan to approve first. It is offered for agents that have a Plan mode, on a new thread and on an open one when the agent is idle, and a new thread starts in the mode you used last.

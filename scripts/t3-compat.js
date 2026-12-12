@@ -165,6 +165,11 @@ async function checkConnection(base, accessToken, folder, otherFolder) {
     });
     const config = await connection.call('server.getConfig', {});
     assert.ok(Array.isArray(config?.providers), 'server.getConfig lists no providers');
+    // What the message box completes after "/" and "$".
+    for (const provider of config.providers) {
+      assert.ok(Array.isArray(provider.slashCommands), `${provider.instanceId} lists no slashCommands`);
+      assert.ok(Array.isArray(provider.skills), `${provider.instanceId} lists no skills`);
+    }
     const projectOf = (root) => [...shell.projects.values()].find((p) => samePath(p.workspaceRoot, root));
     await checkManagement(connection, shell, projectOf(folder), projectOf(otherFolder));
   } finally {

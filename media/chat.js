@@ -21,6 +21,10 @@
   const model = byId('model');
   const access = byId('access');
   const mode = byId('mode');
+  const suggestBox = byId('suggest');
+  // The "/" commands and "$" skills of each agent, and what the message box offers right now.
+  let tools = {};
+  let suggestion;
   const options = byId('options');
   /** The latest picker state, for redrawing the settings when another model is chosen. */
   let choices;
@@ -479,6 +483,64 @@
     }
   }
 
+  function closeSuggestions() {
+    suggestion = undefined;
+    suggestBox.hidden = true;
+    suggestBox.replaceChildren();
+  }
+
+  function drawSuggestions() {
+    const agent = model.value.split('\n')[0];
+    const found = window.skirnirComplete.suggest(input.value, input.selectionStart, tools[agent]);
+    if (!found) return closeSuggestions();
+    suggestion = { ...found, selected: 0 };
+    showSuggestions();
+  }
+
+  function showSuggestions() {
+    suggestBox.replaceChildren(
+      ...suggestion.items.map((item, index) => {
+        const row = button('', () => undefined, index === suggestion.selected ? 'suggestion selected' : 'suggestion');
+        row.setAttribute('role', 'option');
+        row.append(el('span', 'suggestion-name', item.label), el('span', 'suggestion-detail', item.detail));
+        // Mouse down, not click, so the message box keeps its focus and caret.
+        row.addEventListener('mousedown', (event) => {
+          event.preventDefault();
+          chooseSuggestion(index);
+        });
+        return row;
+      })
+    );
+    suggestBox.hidden = false;
+  }
+
+  function chooseSuggestion(index) {
+    const done = window.skirnirComplete.apply(input.value, input.selectionStart, suggestion.from, suggestion.items[index].insert);
+    input.value = done.text;
+    input.setSelectionRange(done.caret, done.caret);
+    closeSuggestions();
+    input.focus();
+  }
+
+  /** Arrow keys move through the offer, Enter or Tab take it, Escape drops it. Returns whether the key was used. */
+  function handleSuggestionKey(event) {
+    const last = suggestion.items.length - 1;
+    const moves = { ArrowDown: 1, ArrowUp: -1 };
+    if (event.key in moves) {
+      const next = suggestion.selected + moves[event.key];
+      suggestion.selected = next < 0 ? last : next > last ? 0 : next;
+      showSuggestions();
+    } else if ((event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !event.metaKey) || event.key === 'Tab') {
+      chooseSuggestion(suggestion.selected);
+    } else if (event.key === 'Escape') {
+      closeSuggestions();
+    } else {
+      return false;
+    }
+    event.preventDefault();
+    return true;
+  }
+
   /** What goes with the next message, each removable. */
   function drawChips(pending) {
     const chips = byId('chips');
@@ -585,6 +647,7 @@
       ? 'Reply (Enter to send, Shift+Enter for a new line)'
       : 'What should the agent do? (Enter to start)';
     drawChips(state.pending);
+    tools = state.tools ?? {};
     if (state.picker) drawChoices(state.picker, state.threadId ?? '');
   }
 
@@ -731,7 +794,10 @@
   window.addEventListener('dragleave', handleDragLeave);
   window.addEventListener('drop', handleDrop);
   // Ctrl+Enter or Cmd+Enter steers while the agent works; Enter queues.
+  input.addEventListener('input', drawSuggestions);
+  input.addEventListener('blur', closeSuggestions);
   input.addEventListener('keydown', (event) => {
+    if (suggestion && handleSuggestionKey(event)) return;
     const isSteering = (event.ctrlKey || event.metaKey) && !byId('steer').hidden;
     handleEnter(() => handleSend(isSteering ? 'steer' : undefined))(event);
   });
@@ -741,6 +807,7 @@
       render(data.state);
     } else if (data.type === 'sent') {
       input.value = '';
+      closeSuggestions();
       isSending = false;
     } else if (data.type === 'problem') {
       showProblem(data.text);
