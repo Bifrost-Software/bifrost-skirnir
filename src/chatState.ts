@@ -87,6 +87,8 @@ export interface PageState {
   readonly elsewhere?: readonly PageThread[];
   /** The other folders that have threads. */
   readonly projects?: readonly PageProject[];
+  /** The folder whose threads are "this folder", by name. */
+  readonly folder?: string;
   readonly threadId?: string;
   readonly picker?: Picker;
   readonly pending?: ChatSource['pending'];
@@ -130,6 +132,7 @@ export function pageState(source: ChatSource): PageState {
     threads: threadsForPage(threads, shell),
     elsewhere: threadsForPage(otherThreads(all, project?.id), shell),
     projects: projectsForPage(all, shell, project?.id),
+    folder: project && folderName(project.workspaceRoot),
     threadId,
     // A thread of another folder can be the open one, so its settings come from the whole list.
     picker: picker(source, all),

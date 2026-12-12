@@ -1,6 +1,7 @@
 // What the chat knows right now: the connection, the lists, the open thread and the models.
 import * as vscode from 'vscode';
 import { Screen } from './chatState';
+import { currentFolder } from './folder';
 import { LiveConnection, Model, ShellProject, ShellState, ShellThread, ThreadState } from './live';
 import { samePath } from './t3env';
 
@@ -22,7 +23,7 @@ export class ChatSession {
   ) {}
 
   project(): ShellProject | undefined {
-    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const folder = currentFolder();
     return folder ? [...this.shell.projects.values()].find((p) => samePath(p.workspaceRoot, folder)) : undefined;
   }
 

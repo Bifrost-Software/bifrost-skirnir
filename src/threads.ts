@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import { toError } from './guards';
 import { McpClient, parseToken, signIn, SignInRequired } from './mcp';
 import { openT3 } from './browser';
+import { currentFolder, onDidChangeFolder } from './folder';
 import { T3Server } from './server';
 import { samePath, serverKey } from './t3env';
 import {
@@ -60,7 +61,8 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
       vscode.workspace.registerTextDocumentContentProvider(SCHEME, this),
       this.view.onDidChangeVisibility((e) => (e.visible ? void this.refresh() : this.stopPolling())),
       server.onDidChange(() => void this.refresh()),
-      vscode.workspace.onDidChangeWorkspaceFolders(() => void this.refresh())
+      vscode.workspace.onDidChangeWorkspaceFolders(() => void this.refresh()),
+      onDidChangeFolder(() => void this.refresh())
     );
     void this.refresh();
   }
@@ -111,7 +113,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   private async findOrAddProject(client: McpClient): Promise<Project | undefined> {
     const found = await this.findProject(client);
     // Only once someone is looking: a window where Skírnir goes unused adds nothing to T3.
-    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const folder = currentFolder();
     if (found || !folder || !this.view.visible || this.addedFolder === folder) {
       return found;
     }
@@ -440,7 +442,7 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
   }
 
   private async findProject(client: McpClient): Promise<Project | undefined> {
-    const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    const folder = currentFolder();
     if (!folder) {
       return undefined;
     }

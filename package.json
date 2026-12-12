@@ -2,7 +2,7 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: a chat tab and your threads, and T3's own page in VS Code's browser.",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "publisher": "bifrost-software",
   "repository": {
     "type": "git",
@@ -164,7 +164,7 @@
         "skirnir.command": {
           "type": "string",
           "default": "npx -y t3@latest serve",
-          "markdownDescription": "Command that starts the T3 server without opening a browser. Left at the default, an installed `~/.t3/bin/t3` is used instead of npx when present. Use `t3 serve` if you installed the `t3` CLI globally (faster startup than npx). Run from the first workspace folder."
+          "markdownDescription": "Command that starts the T3 server without opening a browser. Left at the default, an installed `~/.t3/bin/t3` is used instead of npx when present. Use `t3 serve` if you installed the `t3` CLI globally (faster startup than npx). Run from the folder you are working in: the folder of the file being edited, else the first workspace folder."
         },
         "skirnir.pairCommand": {
           "type": "string",

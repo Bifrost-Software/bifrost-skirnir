@@ -9,6 +9,7 @@
   /** Threads of other folders, listed when asked for. */
   let elsewhere = [];
   let projects = [];
+  let folder = '';
   let activity = String(vscode.getState()?.activity ?? 'all');
   // The last list drawn, to draw again when the choice of activity changes.
   let lastItems = { items: [], hasEarlier: false };
@@ -540,7 +541,7 @@
   /** The choice of folders to list, with a mark when threads of other folders wait for you. */
   function drawScope() {
     const picker = byId('scope');
-    const choices = window.skirnirThreadList.scopeChoices(projects, elsewhere);
+    const choices = window.skirnirThreadList.scopeChoices(projects, elsewhere, folder);
     // A folder that has no threads left can't stay chosen.
     if (!choices.some((c) => c.value === scope)) scope = '';
     picker.hidden = !projects.length;
@@ -552,6 +553,7 @@
     threads = state.threads;
     elsewhere = state.elsewhere;
     projects = state.projects;
+    folder = state.folder ?? '';
     const open = [...threads, ...elsewhere].find((t) => t.id === state.threadId);
     drawScope();
     byId('title').textContent = open ? open.title : 'New thread';

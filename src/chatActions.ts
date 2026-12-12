@@ -6,6 +6,7 @@ import { openT3 } from './browser';
 import { ChatSession } from './chatSession';
 import { CHOICE_KEY, modelKey, selectionFor } from './choices';
 import { dispatchModeFor } from './dispatch';
+import { currentFolder } from './folder';
 import { record } from './guards';
 import { ACCESS, Item, LiveConnection, ModelSelection, withPromptOptions } from './live';
 import { answersFor, approvalChoices, PageMessage } from './pageData';
@@ -98,11 +99,12 @@ export class ChatActions {
   }
 
   async attachFile(): Promise<void> {
+    const folder = currentFolder();
     const files = await vscode.window.showOpenDialog({
       title: 'Attach to the next message',
       openLabel: 'Attach',
       canSelectMany: true,
-      defaultUri: vscode.workspace.workspaceFolders?.[0]?.uri,
+      defaultUri: folder ? vscode.Uri.file(folder) : undefined,
     });
     if (files) {
       await this.attachments.addFiles(files);

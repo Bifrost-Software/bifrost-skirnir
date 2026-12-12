@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { T3Server } from './server';
 import { openT3 } from './browser';
 import { ChatView } from './chat';
+import { followFolder } from './folder';
 import { handOver } from './handOver';
 import { reportProblem } from './reportProblem';
 import { Thread, ThreadsView } from './threads';
@@ -21,6 +22,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const withErrors = errorReporter(output);
 
   context.subscriptions.push(
+    followFolder(),
     output,
     status,
     t3,

@@ -86,9 +86,9 @@ test('the project list shows this folder, every folder, or one other folder', ()
 
 test('the choices count each folder\'s threads and mark those that wait', () => {
   const away = [{ projectId: 'q', hasRequest: true }, { projectId: 'q', hasRequest: false }, { projectId: 'r', hasRequest: false }];
-  const choices = scopeChoices([{ id: 'q', name: 'alpha' }, { id: 'r', name: 'beta' }], away);
+  const choices = scopeChoices([{ id: 'q', name: 'alpha' }, { id: 'r', name: 'beta' }], away, 'work');
   assert.deepEqual(choices, [
-    { value: '', label: 'This folder' },
+    { value: '', label: 'This folder (work)' },
     { value: 'all', label: 'All projects (3) ● 1 waiting' },
     { value: 'q', label: 'alpha (2) ● 1 waiting' },
     { value: 'r', label: 'beta (1)' },

@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.13.0 — 2026-12-12
+
+- In a workspace with several folders, the chat tab, the Threads view, new threads and the server now follow the folder of the file you are editing, instead of always the first folder. Looking at something that is in no folder (a terminal, settings) keeps the last one. The thread list names the folder it calls "this folder".
+
 ## 0.12.0 — 2026-12-12
 
 - **Skírnir: Report a Problem** opens a new bug report on GitHub with the Skírnir, T3, editor and system versions already filled in, and nothing else: no paths, links or tokens. It is also a button when the chat can't reach T3.
