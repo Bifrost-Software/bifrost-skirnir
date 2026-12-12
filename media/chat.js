@@ -3,7 +3,9 @@
   const vscode = acquireVsCodeApi();
   const byId = (id) => document.getElementById(id);
   const bar = byId('bar');
-  const select = byId('threads');
+  const panel = byId('threadPanel');
+  const search = byId('search');
+  let threads = [];
   const log = byId('log');
   const composer = byId('composer');
   const input = byId('input');
@@ -478,6 +480,7 @@
     const wasChatShown = isChatShown;
     isChatShown = isChat;
     if (!isChat) {
+      setPanel(false);
       threadId = undefined;
       drawn.clear();
       log.replaceChildren(NOTICES[state.screen.name](state.screen));
@@ -492,24 +495,41 @@
       isSending = false;
       problem.hidden = true;
     }
-    drawThreadList(state);
+    drawHeader(state);
     drawComposer(state);
     drawLog(state);
   }
 
-  function drawThreadList(state) {
-    const entries = [new Option('New thread', '')];
-    for (const thread of state.threads) {
-      const mark = thread.hasRequest ? '● needs you: ' : thread.isWorking ? '… ' : '';
-      entries.push(new Option(mark + thread.title, thread.id));
+  /** Asks the extension to change a thread; choosing one also closes the list. */
+  function act(type, id) {
+    post(type, { threadId: id });
+    if (type === 'select') setPanel(false);
+  }
+
+  function setPanel(isOpen) {
+    panel.hidden = !isOpen;
+    byId('history').setAttribute('aria-expanded', String(isOpen));
+    if (isOpen) {
+      drawEntries();
+      search.focus();
     }
-    const signature = JSON.stringify(state.threads);
-    // Rebuilding the list would close it while someone is choosing.
-    if (select.dataset.signature !== signature) {
-      select.replaceChildren(...entries);
-      select.dataset.signature = signature;
-    }
-    select.value = state.threadId ?? '';
+  }
+
+  function drawEntries() {
+    window.skirnirThreadList.draw(byId('entries'), threads, { query: search.value, openId: threadId, act });
+  }
+
+  function drawHeader(state) {
+    threads = state.threads;
+    const open = threads.find((t) => t.id === state.threadId);
+    byId('title').textContent = open ? open.title : 'New thread';
+    const pin = byId('pin');
+    pin.hidden = !open;
+    pin.textContent = open?.isPinned ? '★' : '☆';
+    pin.title = open?.isPinned ? 'Unpin this thread' : 'Pin this thread';
+    // A thread that waits for you is flagged even while the list is closed.
+    byId('history').classList.toggle('needs', threads.some((t) => t.hasRequest));
+    if (!panel.hidden) drawEntries();
   }
 
   function drawComposer(state) {
@@ -621,7 +641,15 @@
     post('addUris', { uris });
   }
 
-  select.addEventListener('change', () => post('select', { threadId: select.value }));
+  byId('history').addEventListener('click', () => setPanel(panel.hidden));
+  search.addEventListener('input', drawEntries);
+  search.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') setPanel(false);
+  });
+  byId('pin').addEventListener('click', () => {
+    const open = threads.find((t) => t.id === threadId);
+    if (open) post(open.isPinned ? 'unpin' : 'pin', { threadId });
+  });
   // On an open thread a choice is a change; for a new one it waits for the first message.
   model.addEventListener('change', () => {
     drawSettings();
@@ -629,6 +657,7 @@
   });
   access.addEventListener('change', () => threadId && post('change', { threadId, access: access.value }));
   byId('new').addEventListener('click', () => {
+    setPanel(false);
     post('select', { threadId: '' });
     input.focus();
   });

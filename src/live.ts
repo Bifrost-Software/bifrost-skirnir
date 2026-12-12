@@ -364,6 +364,8 @@ export interface ShellThread {
   readonly title: string;
   readonly updatedAt: string;
   readonly archivedAt: string | null;
+  /** When it was pinned in T3; pinned threads stay at the top. */
+  readonly pinnedAt?: string | null;
   readonly deletedAt?: string | null;
   readonly lineage?: { relationshipToParent: string | null };
   readonly activeRunId: string | null;

@@ -1,0 +1,61 @@
+// How the thread list words its times, filters and draws.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+
+global.window = {};
+global.document = require('./fakeDom');
+require('../media/threadList');
+const { ago, matching, draw } = global.window.skirnirThreadList;
+
+const NOW = Date.parse('2026-12-12T12:00:00Z');
+const before = (ms) => new Date(NOW - ms).toISOString();
+const MIN = 60_000;
+
+test('times are given in the shortest form', () => {
+  assert.equal(ago(before(20_000), NOW), 'now');
+  assert.equal(ago(before(59 * MIN), NOW), '59m');
+  assert.equal(ago(before(60 * MIN), NOW), '1h');
+  assert.equal(ago(before(23 * 60 * MIN), NOW), '23h');
+  assert.equal(ago(before(3 * 24 * 60 * MIN), NOW), '3d');
+  assert.equal(ago(before(14 * 24 * 60 * MIN), NOW), '2w');
+  assert.equal(ago(before(65 * 24 * 60 * MIN), NOW), '2mo');
+});
+
+test('a time that cannot be read, or lies ahead, never breaks the list', () => {
+  assert.equal(ago('soon', NOW), '');
+  assert.equal(ago(before(-5 * MIN), NOW), 'now');
+});
+
+test('the search ignores case and surrounding spaces, and keeps the order', () => {
+  const threads = [{ title: 'Fix Login' }, { title: 'Docs' }, { title: 'login page' }];
+  assert.deepEqual(matching(threads, '  LOGIN '), [threads[0], threads[2]]);
+  assert.equal(matching(threads, ''), threads);
+});
+
+const thread = (id, more) => ({ id, title: id, updatedAt: before(MIN), isPinned: false, hasRequest: false, isWorking: false, ...more });
+
+test('pinned threads get their own heading and a thread that waits is marked', () => {
+  const into = global.document.createElement('div');
+  draw(into, [thread('a', { isPinned: true }), thread('b', { hasRequest: true })], { query: '', act: () => {} });
+  const text = into.outline;
+  assert.match(text, /Pinned/);
+  assert.match(text, /Recent/);
+  assert.match(text, /needs you/);
+});
+
+test('an empty list says why', () => {
+  const into = global.document.createElement('div');
+  draw(into, [thread('a')], { query: 'zzz', act: () => {} });
+  assert.match(into.outline, /No thread matches/);
+  draw(into, [], { query: '', act: () => {} });
+  assert.match(into.outline, /No threads for this folder yet/);
+});
+
+const elements = (node) => (typeof node === 'string' ? [] : [node, ...node.children.flatMap(elements)]);
+
+test('titles are added as text, never as markup', () => {
+  const into = global.document.createElement('div');
+  draw(into, [thread('<img src=x onerror=alert(1)>')], { query: '', act: () => {} });
+  assert.equal(elements(into).filter((n) => n.tagName === 'IMG').length, 0);
+  assert.ok(elements(into).some((n) => n.children.includes('<img src=x onerror=alert(1)>')));
+});

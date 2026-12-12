@@ -36,7 +36,7 @@ test('building the state changes nothing, even for a thread that is no longer li
   assert.equal(state.picker, undefined);
   assert.equal(state.isLoading, true);
   assert.equal(given.threadId, 'gone');
-  assert.deepEqual(state.threads, [{ id: 't', title: 'T', hasRequest: false, isWorking: false }]);
+  assert.deepEqual(state.threads, [{ id: 't', title: 'T', updatedAt: '1', isPinned: false, hasRequest: false, isWorking: false }]);
 });
 
 test('folders match however their path is written', () => {
@@ -46,4 +46,12 @@ test('folders match however their path is written', () => {
 
 test('a server elsewhere is known by its address', async () => {
   assert.equal(await serverKey('https://t3.example.test'), 'https://t3.example.test');
+});
+
+test('pinned threads come first, then the rest newest first', () => {
+  const shell = new ShellState();
+  const make = (id, updatedAt, pinnedAt) => ({ ...listed, id, title: id, updatedAt, pinnedAt });
+  shell.apply({ kind: 'snapshot', snapshot: { threads: [make('old', '1', null), make('new', '3', null), make('pin', '2', 'x')], projects: [project] } });
+  const state = pageState({ screen: { name: 'chat' }, project, shell, thread: new ThreadState(), models: [], pending: [] });
+  assert.deepEqual(state.threads.map((t) => [t.id, t.isPinned]), [['pin', true], ['new', false], ['old', false]]);
 });

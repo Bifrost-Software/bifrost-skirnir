@@ -2,6 +2,19 @@
 import * as vscode from 'vscode';
 import { randomBytes } from 'crypto';
 
+/** The bar with the open thread's title and buttons, and the list of threads under it. */
+const HEADER = `<header id="bar" hidden>
+  <h1 id="title">New thread</h1>
+  <button id="pin" class="quiet" title="Pin this thread" hidden>☆</button>
+  <button id="history" class="quiet" title="Threads in this folder" aria-expanded="false">☰</button>
+  <button id="new" class="quiet" title="New thread">＋</button>
+  <button id="open" class="quiet" title="Open in T3">↗</button>
+</header>
+<section id="threadPanel" hidden>
+  <input id="search" type="search" placeholder="Search threads…" aria-label="Search threads">
+  <div id="entries"></div>
+</section>`;
+
 export function chatPage(webview: vscode.Webview, media: vscode.Uri): string {
   const nonce = randomBytes(16).toString('base64');
   const file = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(media, name)).toString();
@@ -15,11 +28,7 @@ export function chatPage(webview: vscode.Webview, media: vscode.Uri): string {
 <link rel="stylesheet" href="${file('chat.css')}">
 </head>
 <body>
-<header id="bar" hidden>
-  <select id="threads" aria-label="Thread"></select>
-  <button id="new" class="quiet" title="New thread">＋</button>
-  <button id="open" class="quiet" title="Open in T3">↗</button>
-</header>
+${HEADER}
 <main id="log" aria-live="polite"></main>
 <p id="problem" role="alert" hidden></p>
 <footer id="composer" hidden>
@@ -39,6 +48,7 @@ export function chatPage(webview: vscode.Webview, media: vscode.Uri): string {
   </div>
 </footer>
 <script nonce="${nonce}" src="${file('markdown.js')}"></script>
+<script nonce="${nonce}" src="${file('threadList.js')}"></script>
 <script nonce="${nonce}" src="${file('chat.js')}"></script>
 </body>
 </html>`;

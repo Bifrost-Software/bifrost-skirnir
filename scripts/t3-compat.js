@@ -8,6 +8,7 @@ const { createServer } = require('node:net');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
 const { promisify } = require('node:util');
+const { randomUUID } = require('node:crypto');
 const { exchangePairing, LiveConnection, SCOPES, ShellState } = require('../out/live');
 const { environmentId, samePath } = require('../out/t3env');
 
@@ -73,6 +74,35 @@ async function createCredential(env) {
   return credential;
 }
 
+/** What the thread list's buttons do: pin, unpin, rename and archive a thread, seen in the thread list. */
+async function checkManagement(connection, shell, project) {
+  const threadId = randomUUID();
+  const seen = (what, test) => until(what, ANSWER_MS, () => test(shell.threads.get(threadId)));
+  await connection.command({
+    type: 'thread.create',
+    threadId,
+    projectId: project.id,
+    createdBy: 'user',
+    creationSource: 'web',
+    title: 'Compat check',
+    modelSelection: { instanceId: 'codex', model: 'gpt-5.5' },
+    runtimeMode: 'approval-required',
+    interactionMode: 'default',
+    branch: null,
+    worktreePath: null,
+  });
+  await seen('the new thread', (t) => t);
+  await connection.command({ type: 'thread.pin', threadId });
+  await seen('the pin', (t) => t?.pinnedAt);
+  await connection.command({ type: 'thread.unpin', threadId });
+  await seen('the unpin', (t) => t && !t.pinnedAt);
+  await connection.command({ type: 'thread.metadata.update', threadId, title: 'Renamed' });
+  await seen('the new title', (t) => t?.title === 'Renamed');
+  await connection.command({ type: 'thread.archive', threadId });
+  await seen('the archive', (t) => !t || t.archivedAt);
+  assert.equal(shell.threadsOf(project.id).some((t) => t.id === threadId), false, 'an archived thread is still listed');
+}
+
 /** What the chat does when it connects: follow the thread list and read the agents. */
 async function checkConnection(base, accessToken, folder) {
   const connection = await LiveConnection.open(base, accessToken, () => undefined);
@@ -88,6 +118,7 @@ async function checkConnection(base, accessToken, folder) {
     });
     const config = await connection.call('server.getConfig', {});
     assert.ok(Array.isArray(config?.providers), 'server.getConfig lists no providers');
+    await checkManagement(connection, shell, [...shell.projects.values()].find((p) => samePath(p.workspaceRoot, folder)));
   } finally {
     connection.close();
   }

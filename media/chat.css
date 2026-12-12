@@ -269,3 +269,93 @@ button:disabled {
   padding: 4px 10px;
   color: var(--vscode-errorForeground);
 }
+
+header {
+  align-items: center;
+  border-bottom: 1px solid var(--vscode-panel-border, transparent);
+}
+#title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 1em;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#history.needs {
+  color: var(--vscode-list-warningForeground);
+}
+#threadPanel {
+  display: flex;
+  flex-direction: column;
+  max-height: 60%;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--vscode-panel-border, transparent);
+}
+#search {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 4px 6px;
+  margin-bottom: 6px;
+  color: var(--vscode-input-foreground);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, transparent);
+  border-radius: 4px;
+}
+#entries {
+  overflow-y: auto;
+}
+.thread-heading {
+  margin: 8px 0 2px;
+  font-size: 0.85em;
+  font-weight: 600;
+  color: var(--vscode-descriptionForeground);
+}
+.thread-row {
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+}
+.thread-row:hover,
+.thread-row:focus-within {
+  background: var(--vscode-list-hoverBackground);
+}
+.thread-row.open {
+  background: var(--vscode-list-inactiveSelectionBackground);
+}
+.thread-main {
+  display: flex;
+  flex: 1;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 6px;
+  color: inherit;
+  text-align: left;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.thread-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-meta {
+  flex: none;
+  color: var(--vscode-descriptionForeground);
+}
+.thread-meta.needs {
+  color: var(--vscode-list-warningForeground);
+}
+.thread-actions {
+  display: none;
+  flex: none;
+}
+.thread-row:hover .thread-actions,
+.thread-row:focus-within .thread-actions {
+  display: flex;
+}
