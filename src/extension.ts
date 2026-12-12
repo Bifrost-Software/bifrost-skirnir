@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { T3Server } from './server';
 import { openT3 } from './browser';
 import { ChatView } from './chat';
-import { followFolder } from './folder';
+import { currentFolder, followFolder } from './folder';
 import { handOver } from './handOver';
 import { reportProblem } from './reportProblem';
 import { Thread, ThreadsView } from './threads';
@@ -12,7 +12,12 @@ let server: T3Server | undefined;
 /** Wraps a command so a failure is shown, with a way to the log. */
 type WithErrors = <A extends unknown[]>(fn: (...args: A) => Promise<unknown>) => (...args: A) => Promise<void>;
 
-export function activate(context: vscode.ExtensionContext): void {
+/** What the extension offers other code: the tests run inside VS Code use it to see which folder is followed. */
+export interface SkirnirApi {
+  folder(): string | undefined;
+}
+
+export function activate(context: vscode.ExtensionContext): SkirnirApi {
   const output = vscode.window.createOutputChannel('Skírnir');
   server = new T3Server(output, context.globalState);
   const t3 = server;
@@ -38,6 +43,7 @@ export function activate(context: vscode.ExtensionContext): void {
   if (cfg.get<boolean>('autoStart', false) && vscode.workspace.workspaceFolders?.length) {
     void t3.start().catch(() => undefined);
   }
+  return { folder: currentFolder };
 }
 
 export async function deactivate(): Promise<void> {

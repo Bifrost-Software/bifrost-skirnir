@@ -24,6 +24,7 @@ Then press **F5** in VS Code. A second VS Code window (Extension Development Hos
 |---|---|
 | `npm run lint` | ESLint |
 | `npm test` | Compiles and runs the tests in `test/` |
+| `npm run test:vscode` | Runs `test-vscode/` inside a real VS Code with a throwaway two-folder workspace and an empty T3 home, so it touches none of your T3 data. It downloads VS Code once into `.vscode-test`; set `VSCODE_EXECUTABLE_PATH` to use an installed one. A window opens for a few seconds. CI runs it on all three systems |
 | `npm run compile && node scripts/t3-compat.js [version]` | Starts a throwaway T3 server and checks that the chat's interface still works. Defaults to `latest`; `nightly` works too |
 
 Packaging runs lint and tests first and stops on any error:
