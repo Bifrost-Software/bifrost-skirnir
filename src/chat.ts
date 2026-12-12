@@ -136,6 +136,12 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         return this.server.addWorkspaceProject();
       case 'select':
         return this.actions.select(message);
+      case 'pin':
+      case 'unpin':
+      case 'archive':
+        return this.actions.manage(message);
+      case 'rename':
+        return this.actions.rename(message);
       default:
         return this.handleAction(message);
     }

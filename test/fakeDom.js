@@ -9,6 +9,14 @@ class Node {
     this.children.push(...nodes);
   }
 
+  replaceChildren(...nodes) {
+    this.children = nodes;
+  }
+
+  addEventListener() {}
+
+  setAttribute() {}
+
   get lastChild() {
     return this.children[this.children.length - 1];
   }

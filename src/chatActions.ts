@@ -11,6 +11,9 @@ import { answersFor, approvalChoices, PageMessage } from './pageData';
 import { T3Server } from './server';
 import { environmentId } from './t3env';
 
+/** The page's request, and the T3 command it stands for. */
+const MANAGE: Readonly<Record<string, string>> = { pin: 'thread.pin', unpin: 'thread.unpin', archive: 'thread.archive' };
+
 export class ChatActions {
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -25,6 +28,29 @@ export class ChatActions {
   select({ threadId }: PageMessage): void {
     const isKnown = this.session.threads().some((t) => t.id === threadId);
     this.session.show(isKnown ? threadId : undefined);
+  }
+
+  /** Pins, unpins or archives a thread of this folder, as T3's own list does. */
+  async manage({ type, threadId }: PageMessage): Promise<void> {
+    const known = this.session.threads().find((t) => t.id === threadId);
+    const command = MANAGE[type];
+    if (!known || !command || !this.session.connection) {
+      throw new Error('That thread is no longer in this folder.');
+    }
+    await this.session.connection.command({ type: command, threadId: known.id });
+    this.output.appendLine(`[skirnir] Chat: ${command} for thread ${known.id}.`);
+  }
+
+  /** Asks for a new title, because a webview can't, and gives the thread that one. */
+  async rename({ threadId }: PageMessage): Promise<void> {
+    const known = this.session.threads().find((t) => t.id === threadId);
+    if (!known || !this.session.connection) {
+      throw new Error('That thread is no longer in this folder.');
+    }
+    const title = (await vscode.window.showInputBox({ title: 'Rename thread', value: known.title }))?.trim();
+    if (title && title !== known.title) {
+      await this.session.connection.command({ type: 'thread.metadata.update', threadId: known.id, title: title.slice(0, 200) });
+    }
   }
 
   async openInT3(): Promise<void> {

@@ -25,9 +25,31 @@ export interface ChatSource {
   readonly pending: readonly { readonly id: string; readonly label: string }[];
 }
 
+export interface PageThread {
+  readonly id: string;
+  readonly title: string;
+  readonly updatedAt: string;
+  readonly isPinned: boolean;
+  readonly hasRequest: boolean;
+  readonly isWorking: boolean;
+}
+
+/** Pinned threads first, each group newest first. */
+export function threadsForPage(threads: readonly ShellThread[]): PageThread[] {
+  const list = threads.map((t) => ({
+    id: t.id,
+    title: t.title,
+    updatedAt: t.updatedAt,
+    isPinned: Boolean(t.pinnedAt),
+    hasRequest: t.pendingRuntimeRequest !== null,
+    isWorking: t.activeRunId !== null,
+  }));
+  return [...list.filter((t) => t.isPinned), ...list.filter((t) => !t.isPinned)];
+}
+
 export interface PageState {
   readonly screen: Screen;
-  readonly threads?: readonly { id: string; title: string; hasRequest: boolean; isWorking: boolean }[];
+  readonly threads?: readonly PageThread[];
   readonly threadId?: string;
   readonly picker?: Picker;
   readonly pending?: ChatSource['pending'];
@@ -57,12 +79,7 @@ export function pageState(source: ChatSource): PageState {
   const items = threadId ? thread.list() : [];
   return {
     screen,
-    threads: threads.map((t) => ({
-      id: t.id,
-      title: t.title,
-      hasRequest: t.pendingRuntimeRequest !== null,
-      isWorking: t.activeRunId !== null,
-    })),
+    threads: threadsForPage(threads),
     threadId,
     picker: picker(source, threads),
     pending: source.pending,

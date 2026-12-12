@@ -2,6 +2,13 @@
 
 All notable changes to Skírnir.
 
+## 0.6.0 — 2026-12-12
+
+- The chat tab's header shows the open thread's title, with a list of this folder's threads: pinned ones first, then newest first, each with how long ago it was active, and a search box.
+- Pin or unpin a thread (T3's own pinning), rename it, or archive it from the list.
+- A thread that waits for you is marked in the list, and the list button turns amber when one does.
+- The daily T3 check now also pins, renames and archives a thread, so a T3 update that breaks these is noticed.
+
 ## 0.5.0 — 2026-12-11
 
 First version prepared for the Visual Studio Marketplace, as a preview.
