@@ -122,3 +122,9 @@ test('snoozed and settled threads get their own headings and buttons to undo it'
   assert.match(text, /☾/);
   assert.match(text, /✓/);
 });
+
+test('every row has a fork button', () => {
+  const into = global.document.createElement('div');
+  draw(into, [thread('r'), thread('d', { isSettled: true })], { query: '', act: () => {} });
+  assert.equal(into.outline.split('⑂').length - 1, 2);
+});

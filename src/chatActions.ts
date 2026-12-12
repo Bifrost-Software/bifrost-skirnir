@@ -26,6 +26,12 @@ const MANAGE: Readonly<Record<string, { readonly type: string; readonly reason?:
   unsnooze: { type: 'thread.unsnooze', reason: 'user' },
 };
 
+/** The ways to fork. T3 can only fork from a turn that has finished, so a thread that has none yet can only be a side chat. */
+const FORKS = [
+  { label: 'Fork from the latest finished turn', sideChat: false },
+  { label: 'Side chat (can be merged back in T3)', sideChat: true },
+] as const;
+
 export class ChatActions {
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -69,6 +75,33 @@ export class ChatActions {
       await this.session.connection.command({ type: 'thread.snooze', threadId: known.id, snoozedUntil: until });
       this.output.appendLine(`[skirnir] Chat: thread ${known.id} snoozed until ${until}.`);
     }
+  }
+
+  /** Continues a thread in a new one: from its latest finished turn, or as a side chat that can be merged back. */
+  async fork({ threadId }: PageMessage): Promise<void> {
+    const known = this.session.visible().find((t) => t.id === threadId);
+    if (!known || !this.session.connection) {
+      throw new Error('That thread is gone.');
+    }
+    const choices = FORKS.map((f) => f.label);
+    const pick = await vscode.window.showQuickPick(choices, { title: `Fork “${known.title}”`, placeHolder: 'What should the new thread start from?' });
+    const choice = FORKS.find((f) => f.label === pick);
+    if (!choice) {
+      return;
+    }
+    const targetThreadId = randomUUID();
+    await this.session.connection.command({
+      type: 'thread.fork',
+      createdBy: 'user',
+      creationSource: 'web',
+      sourceThreadId: known.id,
+      targetThreadId,
+      sourcePoint: { type: 'latest_stable' },
+      sideChat: choice.sideChat,
+      title: `${known.title} (${choice.sideChat ? 'side chat' : 'fork'})`.slice(0, 200),
+    });
+    this.output.appendLine(`[skirnir] Chat: thread ${known.id} forked to ${targetThreadId}.`);
+    this.session.showLaunched(targetThreadId);
   }
 
   /** Asks for a new title, because a webview can't, and gives the thread that one. */

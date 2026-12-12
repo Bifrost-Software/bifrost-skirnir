@@ -162,7 +162,7 @@ export class LiveConnection {
   }
 
   /** Sends one orchestration command, such as a message or an approval. */
-  command(command: { type: string; threadId: string } & Record<string, unknown>): Promise<unknown> {
+  command(command: { type: string } & Record<string, unknown>): Promise<unknown> {
     return this.call('orchestration.dispatchCommand', { commandId: randomUUID(), ...command });
   }
 

@@ -106,6 +106,7 @@
     actions.append(
       action(thread.isPinned ? '★' : '☆', thread.isPinned ? 'Unpin' : 'Pin', () => act(thread.isPinned ? 'unpin' : 'pin', thread.id)),
       action('✎', 'Rename', () => act('rename', thread.id)),
+      action('⑂', 'Fork: continue from here in a new thread', () => act('fork', thread.id)),
       thread.snoozedUntil
         ? action('☀', 'Wake now', () => act('unsnooze', thread.id))
         : action('☾', 'Snooze…', () => act('snooze', thread.id)),
