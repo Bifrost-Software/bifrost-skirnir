@@ -27,6 +27,9 @@
   // The "/" commands and "$" skills of each agent, and what the message box offers right now.
   let tools = {};
   let suggestion;
+  // The files found for the last "@" typed, and what was last asked for.
+  let foundFiles;
+  let askedFiles;
   const options = byId('options');
   /** The latest picker state, for redrawing the settings when another model is chosen. */
   let choices;
@@ -522,7 +525,14 @@
 
   function drawSuggestions() {
     const agent = model.value.split('\n')[0];
-    const found = window.skirnirComplete.suggest(input.value, input.selectionStart, tools[agent]);
+    const query = window.skirnirComplete.fileQuery(input.value, input.selectionStart);
+    if (query !== null && query !== askedFiles) {
+      askedFiles = query;
+      post('findFiles', { text: query });
+    } else if (query === null) {
+      askedFiles = undefined;
+    }
+    const found = window.skirnirComplete.suggest(input.value, input.selectionStart, tools[agent], foundFiles);
     if (!found) return closeSuggestions();
     suggestion = { ...found, selected: 0 };
     showSuggestions();
@@ -862,6 +872,9 @@
   window.addEventListener('message', ({ data }) => {
     if (data.type === 'state') {
       render(data.state);
+    } else if (data.type === 'files') {
+      foundFiles = { query: String(data.query ?? ''), files: Array.isArray(data.files) ? data.files.map(String) : [] };
+      drawSuggestions();
     } else if (data.type === 'sent') {
       input.value = '';
       closeSuggestions();

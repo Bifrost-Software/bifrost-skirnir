@@ -3,7 +3,9 @@
 import * as vscode from 'vscode';
 import { Attachments } from './attachments';
 import { ChatActions } from './chatActions';
-import { onDidChangeFolder } from './folder';
+import { currentFolder, onDidChangeFolder } from './folder';
+import { matchFiles } from './fileMatch';
+import { workspaceFiles } from './workspaceFiles';
 import { ChatConnection } from './chatConnection';
 import { WaitingNotices } from './chatNotices';
 import { chatPage } from './chatPage';
@@ -170,6 +172,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   /** Messages that do something in T3. */
   private handleAction(message: PageMessage): unknown {
     switch (message.type) {
+      case 'findFiles':
+        return this.findFiles(message.text ?? '');
       case 'queueEdit':
       case 'queueRemove':
       case 'queueStart':
@@ -214,6 +218,13 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       default:
         return undefined;
     }
+  }
+
+  /** The files of the folder in use that match what was typed after "@". */
+  private async findFiles(query: string): Promise<void> {
+    const folder = currentFolder();
+    const found = folder ? await workspaceFiles(folder) : [];
+    await this.view?.webview.postMessage({ type: 'files', query, files: matchFiles(found, query) });
   }
 
   /** Sends the page what to show. */

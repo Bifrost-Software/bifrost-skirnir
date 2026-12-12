@@ -17,15 +17,35 @@
     return [...starts, ...rest].slice(0, LIMIT);
   }
 
+  const FILE = /(?:^|\s)@([^\s@]*)$/;
+
+  /**
+   * What was typed after an "@" ending at the caret, or null: the page asks the extension for files matching it.
+   * @param {string} text
+   * @param {number} caret
+   * @returns {string | null}
+   */
+  function fileQuery(text, caret) {
+    const found = FILE.exec(text.slice(0, caret));
+    return found ? found[1] : null;
+  }
+
   /**
    * What to offer at the caret, or nothing. A command only counts as the first word of the message.
    * @param {string} text The message so far.
    * @param {number} caret Where the cursor is.
    * @param {{ commands?: { name: string, description?: string, hint?: string }[], skills?: { name: string, label?: string, description?: string }[] }} [tools]
+   * @param {{ query: string, files: string[] }} [found] Files the extension found for a query after "@".
    * @returns {{ from: number, items: { insert: string, label: string, detail: string }[] } | null}
    */
-  function suggest(text, caret, tools = {}) {
+  function suggest(text, caret, tools = {}, found) {
     const before = text.slice(0, caret);
+    const mention = FILE.exec(before);
+    if (mention) {
+      const files = found && found.query === mention[1] ? found.files : [];
+      const items = files.map((path) => ({ insert: `@${path} `, label: path.slice(path.lastIndexOf('/') + 1), detail: path }));
+      return items.length ? { from: caret - mention[1].length - 1, items } : null;
+    }
     const command = new RegExp(`^/(${NAME})$`).exec(before);
     if (command) {
       const items = filtered(tools.commands ?? [], command[1]).map((c) => ({
@@ -60,5 +80,5 @@
     return { text: text.slice(0, from) + added + tail, caret: from + added.length };
   }
 
-  window.skirnirComplete = { suggest, apply };
+  window.skirnirComplete = { suggest, apply, fileQuery };
 })();

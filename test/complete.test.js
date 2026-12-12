@@ -88,3 +88,17 @@ test('T3 lists each agent\'s commands and enabled skills', () => {
   });
   assert.deepEqual(toolsFrom(undefined), {});
 });
+
+test('"@" offers the files found for what was typed, and only for that query', () => {
+  const { fileQuery } = global.window.skirnirComplete;
+  assert.equal(fileQuery('look at @src/ch', 15), 'src/ch');
+  assert.equal(fileQuery('mail me@home', 12), null);
+  assert.equal(fileQuery('no mention', 10), null);
+  const found = { query: 'ch', files: ['src/chat.ts', 'test/chat.test.js'] };
+  const offer = suggest('see @ch', 7, {}, found);
+  assert.equal(offer.from, 4);
+  assert.deepEqual(offer.items.map((i) => [i.label, i.insert]), [['chat.ts', '@src/chat.ts '], ['chat.test.js', '@test/chat.test.js ']]);
+  assert.equal(suggest('see @cha', 8, {}, found), null);
+  assert.equal(suggest('see @ch', 7, {}), null);
+  assert.equal(apply('see @ch', 7, offer.from, offer.items[0].insert).text, 'see @src/chat.ts ');
+});
