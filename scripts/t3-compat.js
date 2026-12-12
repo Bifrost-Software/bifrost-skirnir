@@ -113,6 +113,14 @@ async function checkSteer(connection, threadId) {
   await assert.rejects(dispatch({ type: 'steer_active', targetRunId: 'no-such-run' }), /not found/i, 'steer_active is not understood');
 }
 
+/** The queue's commands are understood: with no such queued run, T3 says so rather than refusing the command. */
+async function checkQueue(connection, threadId) {
+  for (const type of ['queued-run.cancel', 'queued-run.start']) {
+    await assert.rejects(connection.command({ type, threadId, runId: 'no-such-run' }), (err) => !/invalid|unknown|decode/i.test(String(err.message)), `${type} is not understood`);
+  }
+  await assert.rejects(connection.command({ type: 'queued-run.edit', threadId, runId: 'no-such-run', text: 'x' }), (err) => !/invalid|unknown|decode/i.test(String(err.message)), 'queued-run.edit is not understood');
+}
+
 /** Settling and snoozing, which the list's buttons do, and that T3 reports each. Indefinitely is a date at the end of time. */
 async function checkSettling(connection, threadId, seen) {
   await connection.command({ type: 'thread.settle', threadId });
@@ -135,6 +143,7 @@ async function checkManagement(connection, shell, project, other) {
   await seen('the new thread', (t) => t);
   await checkOtherFolder(connection, shell, project, other);
   await checkSteer(connection, threadId);
+  await checkQueue(connection, threadId);
   await connection.command({ type: 'thread.pin', threadId });
   await seen('the pin', (t) => t?.pinnedAt);
   await connection.command({ type: 'thread.unpin', threadId });

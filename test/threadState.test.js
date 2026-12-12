@@ -107,3 +107,23 @@ test('the threads of every project are listed together, newest first, without ar
   shell.apply({ kind: 'snapshot', snapshot: { threads: [make('a', 'p', '1'), make('b', 'q', '3'), make('c', 'q', '2', { archivedAt: 'x' })], projects: [] } });
   assert.deepEqual(shell.visibleThreads().map((t) => t.id), ['b', 'a']);
 });
+
+test('queued messages are listed in the order T3 sends them, apart from the log', () => {
+  const state = loaded({
+    turnItems: [item('a', 1, 'r1'), { ...item('u', 5, 'q1'), type: 'user_message' }],
+    runs: [
+      { ...run('r1', 1, 'running') },
+      { ...run('q2', 3, 'queued'), userMessageId: 'm2', queuePosition: 1 },
+      { ...run('q1', 2, 'queued'), userMessageId: 'm1', queuePosition: 2, queueHeld: true },
+    ],
+    messages: [{ id: 'm1', text: 'first' }, { id: 'm2', text: 'second' }],
+  });
+  assert.deepEqual(
+    state.queue().map((q) => [q.runId, q.text, q.isHeld]),
+    [['q2', 'second', false], ['q1', 'first', true]]
+  );
+  assert.deepEqual(ids(state.list()), ['a']);
+  state.apply(event('message.updated', { id: 'm2', text: 'second, edited' }));
+  state.apply(event('run.updated', { ...run('q2', 3, 'running') }));
+  assert.deepEqual(state.queue().map((q) => q.runId), ['q1']);
+});
