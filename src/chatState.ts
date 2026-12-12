@@ -35,6 +35,9 @@ export interface PageThread {
   readonly folder: string;
   readonly updatedAt: string;
   readonly isPinned: boolean;
+  readonly isSettled: boolean;
+  /** When it wakes, if it is snoozed now. */
+  readonly snoozedUntil: string | null;
   readonly hasRequest: boolean;
   readonly isWorking: boolean;
 }
@@ -67,7 +70,7 @@ export function projectsForPage(threads: readonly ShellThread[], shell: ShellSta
 }
 
 /** Pinned threads first, each group newest first. */
-export function threadsForPage(threads: readonly ShellThread[], shell: ShellState): PageThread[] {
+export function threadsForPage(threads: readonly ShellThread[], shell: ShellState, now: number = Date.now()): PageThread[] {
   const list = threads.map((t) => ({
     id: t.id,
     title: t.title,
@@ -75,6 +78,9 @@ export function threadsForPage(threads: readonly ShellThread[], shell: ShellStat
     folder: folderName(shell.projects.get(t.projectId)?.workspaceRoot),
     updatedAt: t.updatedAt,
     isPinned: Boolean(t.pinnedAt),
+    isSettled: Boolean(t.settledAt),
+    // A snooze that has run out is over, whether or not T3 has noticed yet.
+    snoozedUntil: t.snoozedUntil && Date.parse(t.snoozedUntil) > now ? t.snoozedUntil : null,
     hasRequest: t.pendingRuntimeRequest !== null,
     isWorking: t.activeRunId !== null,
   }));

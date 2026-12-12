@@ -94,3 +94,31 @@ test('the choices count each folder\'s threads and mark those that wait', () => 
     { value: 'r', label: 'beta (1)' },
   ]);
 });
+
+const { sections } = global.window.skirnirThreadList;
+
+test('threads are sectioned: pinned, the rest, snoozed, settled', () => {
+  const list = [
+    thread('p', { isPinned: true, isSettled: true }),
+    thread('r'),
+    thread('s', { snoozedUntil: '2026-12-13T09:00:00Z' }),
+    thread('d', { isSettled: true }),
+    thread('both', { isSettled: true, snoozedUntil: '2026-12-13T09:00:00Z' }),
+  ];
+  const named = Object.fromEntries(sections(list).map(([heading, threads]) => [heading, threads.map((t) => t.id)]));
+  assert.deepEqual(named, { Pinned: ['p'], Recent: ['r'], Snoozed: ['s', 'both'], Settled: ['d'] });
+});
+
+test('snoozed and settled threads get their own headings and buttons to undo it', () => {
+  const into = global.document.createElement('div');
+  const list = [thread('r'), thread('s', { snoozedUntil: '2026-12-13T09:00:00Z' }), thread('d', { isSettled: true })];
+  draw(into, list, { query: '', act: () => {} });
+  const text = into.outline;
+  assert.match(text, /Snoozed/);
+  assert.match(text, /Settled/);
+  assert.doesNotMatch(text, /Recent/);
+  assert.match(text, /☀/);
+  assert.match(text, /↺/);
+  assert.match(text, /☾/);
+  assert.match(text, /✓/);
+});
