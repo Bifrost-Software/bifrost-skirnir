@@ -12,6 +12,7 @@ const { randomUUID } = require('node:crypto');
 const { exchangePairing, LiveConnection, SCOPES, ShellState } = require('../out/live');
 const { environmentId, samePath } = require('../out/t3env');
 const { INDEFINITELY } = require('../out/snooze');
+const { withThreadMentions } = require('../out/mentions');
 const { branchesFrom, strategyFor, worktreeChoice } = require('../out/where');
 
 const run = promisify(execFile);
@@ -175,6 +176,34 @@ async function checkFork(connection, shell, threadId) {
   assert.ok(child, 'a side chat is not listed');
 }
 
+/** A mentioned thread travels as a context record, and T3 keeps it with the message. */
+async function checkMention(connection, project, environment) {
+  // A thread of its own: the message starts a run, which the other checks must not meet.
+  const threadId = await createThread(connection, project.id, 'Compat check');
+  const messageId = randomUUID();
+  const { text, records } = withThreadMentions('see @Compat check', [{ threadId }], new Map([[threadId, 'Compat check']]), environment);
+  await connection.command({
+    type: 'message.dispatch',
+    createdBy: 'user',
+    creationSource: 'web',
+    threadId,
+    messageId,
+    text,
+    context: { version: 1, records },
+    attachments: [],
+    dispatchMode: { type: 'queue_after_active' },
+  });
+  const kept = await until('the message with its mention', ANSWER_MS, async () => {
+    let projection;
+    const leave = connection.subscribe('orchestration.subscribeThread', { threadId }, (v) => v.kind === 'snapshot' && (projection = v.projection), () => undefined);
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    leave();
+    return projection?.messages?.find((m) => m.id === messageId);
+  });
+  assert.equal(kept.context?.records?.[0]?.threadId, threadId, 'T3 dropped the thread mention');
+  assert.match(kept.text, /t3-context:\/\/v1\/thread\//);
+}
+
 /** Settling and snoozing, which the list's buttons do, and that T3 reports each. Indefinitely is a date at the end of time. */
 async function checkSettling(connection, threadId, seen) {
   await connection.command({ type: 'thread.settle', threadId });
@@ -191,7 +220,7 @@ async function checkSettling(connection, threadId, seen) {
  * What the thread list's buttons do: pin, unpin, rename and archive a thread, seen in the thread list.
  * A thread of another folder is listed with the others, and can be managed the same way.
  */
-async function checkManagement(connection, shell, project, other, folder) {
+async function checkManagement(connection, shell, project, other, folder, base) {
   const threadId = await createThread(connection, project.id, 'Compat check');
   const seen = (what, test) => until(what, ANSWER_MS, () => test(shell.threads.get(threadId)));
   await seen('the new thread', (t) => t);
@@ -199,6 +228,7 @@ async function checkManagement(connection, shell, project, other, folder) {
   await checkSteer(connection, threadId);
   await checkQueue(connection, threadId);
   await checkFork(connection, shell, threadId);
+  await checkMention(connection, project, await environmentId(base));
   await checkWorkspace(connection, shell, project, folder);
   await connection.command({ type: 'thread.pin', threadId });
   await seen('the pin', (t) => t?.pinnedAt);
@@ -250,7 +280,7 @@ async function checkConnection(base, accessToken, folder, otherFolder) {
       assert.ok(Array.isArray(provider.skills), `${provider.instanceId} lists no skills`);
     }
     const projectOf = (root) => [...shell.projects.values()].find((p) => samePath(p.workspaceRoot, root));
-    await checkManagement(connection, shell, projectOf(folder), projectOf(otherFolder), folder);
+    await checkManagement(connection, shell, projectOf(folder), projectOf(otherFolder), folder, base);
   } finally {
     connection.close();
   }

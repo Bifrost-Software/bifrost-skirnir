@@ -2,6 +2,11 @@
 
 All notable changes to Skírnir.
 
+## 0.23.0 — 2026-12-13
+
+- Typing **@** also suggests your threads, by title. A mentioned thread goes with the message as a reference, as in T3's own message box, so the agent can read it. Files still go in as plain `@path` text.
+- The daily T3 check also sends a message with a thread mention.
+
 ## 0.22.0 — 2026-12-13
 
 - Threads in the list can be **forked** (⑂): the new thread continues from the latest finished turn of the old one, or starts as a **side chat**, which T3 can merge back. The new thread opens at once. T3 only forks from a finished turn, so a thread that has not finished one can only be a side chat; otherwise a message says so.

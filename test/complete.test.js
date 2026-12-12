@@ -102,3 +102,12 @@ test('"@" offers the files found for what was typed, and only for that query', (
   assert.equal(suggest('see @ch', 7, {}), null);
   assert.equal(apply('see @ch', 7, offer.from, offer.items[0].insert).text, 'see @src/chat.ts ');
 });
+
+test('"@" also offers threads whose title has what was typed', () => {
+  const threads = [{ id: 't1', title: 'Fix login bug' }, { id: 't2', title: 'Notes' }];
+  const found = { query: 'log', files: ['src/login.ts'] };
+  const offer = suggest('see @log', 8, {}, found, threads);
+  assert.deepEqual(offer.items.map((i) => [i.label, i.threadId]), [['Fix login bug', 't1'], ['login.ts', undefined]]);
+  assert.equal(offer.items[0].insert, '@Fix login bug ');
+  assert.equal(suggest('see @', 5, {}, { query: '', files: [] }, threads), null);
+});
