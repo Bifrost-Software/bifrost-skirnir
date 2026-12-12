@@ -25,6 +25,15 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
+      # The extension inside a real VS Code. The download is kept between runs; Linux needs a screen to open one.
+      - uses: actions/cache@v6
+        with:
+          path: .vscode-test
+          key: vscode-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - run: xvfb-run -a npm run test:vscode
+        if: runner.os == 'Linux'
+      - run: npm run test:vscode
+        if: runner.os != 'Linux'
       - run: node scripts/release-notes.js
 
   # The one check the branch rule asks for, so that the matrix can change without changing the rule.

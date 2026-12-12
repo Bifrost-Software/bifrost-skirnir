@@ -1,6 +1,8 @@
 .vscode/**
 src/**
 test/**
+test-vscode/**
+.vscode-test/**
 node_modules/**
 **/*.map
 **/*.ts

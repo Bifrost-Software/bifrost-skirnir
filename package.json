@@ -348,12 +348,14 @@
     "watch": "tsc -watch -p ./",
     "package": "vsce package",
     "lint": "eslint .",
-    "test": "npm run compile && node --test \"test/*.test.js\""
+    "test": "npm run compile && node --test \"test/*.test.js\"",
+    "test:vscode": "npm run compile && node test-vscode/run.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^22.0.0",
     "@types/vscode": "^1.90.0",
+    "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
