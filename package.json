@@ -2,7 +2,7 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: a chat tab and your threads, and T3's own page in VS Code's browser.",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "publisher": "bifrost-software",
   "repository": {
     "type": "git",
