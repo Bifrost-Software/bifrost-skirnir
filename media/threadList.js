@@ -48,13 +48,14 @@
    * The project list's choices, each other folder with how many of its threads wait for you.
    * @param {{ id: string, name: string }[]} projects
    * @param {{ projectId: string, hasRequest: boolean }[]} elsewhere
+   * @param {string} [folder] The name of this folder.
    * @returns {{ value: string, label: string }[]}
    */
-  function scopeChoices(projects, elsewhere) {
+  function scopeChoices(projects, elsewhere, folder) {
     const waiting = (list) => list.filter((t) => t.hasRequest).length;
     const mark = (n) => (n ? ` ● ${n} waiting` : '');
     return [
-      { value: '', label: 'This folder' },
+      { value: '', label: folder ? `This folder (${folder})` : 'This folder' },
       { value: 'all', label: `All projects (${elsewhere.length})${mark(waiting(elsewhere))}` },
       ...projects.map((p) => {
         const own = elsewhere.filter((t) => t.projectId === p.id);

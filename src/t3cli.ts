@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { execFile, ChildProcess } from 'child_process';
 import { existsSync } from 'fs';
 import { homedir } from 'os';
+import { currentFolder } from './folder';
 import { join } from 'path';
 
 /**
@@ -35,7 +36,7 @@ function installedT3(): string | undefined {
 }
 
 export function workspaceFolder(): string | undefined {
-  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  return currentFolder();
 }
 
 /** Quotes a path for the shell. In POSIX double quotes, "$(…)" in a folder name would run. */

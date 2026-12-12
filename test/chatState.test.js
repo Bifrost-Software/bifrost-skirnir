@@ -118,3 +118,10 @@ test('two folders with the same name are told apart by the folder above', () => 
   const names = projectsForPage(shell.visibleThreads(), shell, 'p').map((p) => p.name);
   assert.deepEqual(names, ['play/app', 'work/app']);
 });
+
+test('the page is told which folder is "this folder"', () => {
+  const shell = new ShellState();
+  shell.apply({ kind: 'snapshot', snapshot: { threads: [], projects: [{ id: 'p', workspaceRoot: 'C:\\Dev\\work' }] } });
+  const state = pageState({ screen: { name: 'chat' }, project: { id: 'p', workspaceRoot: 'C:\\Dev\\work' }, shell, thread: new ThreadState(), models: [], pending: [] });
+  assert.equal(state.folder, 'work');
+});

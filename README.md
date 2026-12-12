@@ -117,7 +117,8 @@ If you leave the three commands at their defaults and an installed `t3` exists (
 ## Good to know
 
 - **T3's full page is a browser tab.** T3 forbids embedding it, so it opens beside your editor. The chat tab is Skírnir's own and covers less.
-- **The Threads view updates** every 5 seconds while visible. It shows the 30 newest threads of the first folder in a multi-folder workspace.
+- **The Threads view updates** every 5 seconds while visible. It shows the 30 newest threads of the folder you are working in.
+- **Several folders in one workspace.** Skírnir works in the folder of the file you are editing, and stays on the last one while you look at something that is in no folder, such as a terminal or settings. With nothing to go on, it uses the first folder. The chat's thread list says which folder is "this folder", and the Threads view, new threads and the server follow it too.
 - **Integrated browser.** Skírnir opens it with a command that isn't part of VS Code's extension API. If the command is missing, T3 opens in your normal browser.
 - **Desktop app says "This T3 home is unavailable"?** Skírnir's own server is running, and only one server can use T3's data. Stop it with **⏏** in the chat tab, the plug button in the Threads view, or **Skírnir: Stop Server**. If an agent is still working, Skírnir asks first, because stopping T3 ends its run. Then open the app: Skírnir connects to it by itself and never starts a server again unasked. A server Skírnir didn't start is left alone: quit the desktop app or the other VS Code window that runs it.
 - **Pairing screen?** The login expired or was cleared. Run **Skírnir: Pair Browser Again**. If `skirnir.serverUrl` points at another machine, paste a new pairing link from that machine into the setting.

@@ -3,6 +3,7 @@
 import * as vscode from 'vscode';
 import { Attachments } from './attachments';
 import { ChatActions } from './chatActions';
+import { onDidChangeFolder } from './folder';
 import { ChatConnection } from './chatConnection';
 import { WaitingNotices } from './chatNotices';
 import { chatPage } from './chatPage';
@@ -42,6 +43,11 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     this.disposables.push(
       vscode.window.registerWebviewViewProvider('skirnir.chat', this),
       server.onDidChange(() => void this.connection.open()),
+      onDidChangeFolder(() => {
+        // Another folder of the same workspace: its threads are listed, the open thread stays.
+        this.draw();
+        this.signal();
+      }),
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
         this.attachments.clear();
         this.session.show(undefined);
