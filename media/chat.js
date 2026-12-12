@@ -8,7 +8,9 @@
   let threads = [];
   /** Threads of other folders, listed when asked for. */
   let elsewhere = [];
-  let isShowingAll = false;
+  let projects = [];
+  // Which folders the list shows survives the page being hidden and shown again.
+  let scope = String(vscode.getState()?.scope ?? '');
   const log = byId('log');
   const composer = byId('composer');
   const input = byId('input');
@@ -519,27 +521,30 @@
   }
 
   function drawEntries() {
-    window.skirnirThreadList.draw(byId('entries'), threads, {
+    const { here, there } = window.skirnirThreadList.scoped(threads, elsewhere, scope);
+    window.skirnirThreadList.draw(byId('entries'), here, {
       query: search.value,
       openId: threadId,
       act,
-      elsewhere: isShowingAll ? elsewhere : [],
+      elsewhere: there,
     });
   }
 
-  /** The switch to other folders' threads, with a mark when one of them waits for you. */
+  /** The choice of folders to list, with a mark when threads of other folders wait for you. */
   function drawScope() {
-    const scope = byId('scope');
-    if (!elsewhere.length) isShowingAll = false;
-    scope.hidden = !elsewhere.length;
-    const waiting = elsewhere.filter((t) => t.hasRequest).length;
-    scope.textContent = isShowingAll ? 'Show this folder only' : `Show other folders (${elsewhere.length})${waiting ? ' ● ' + waiting + ' waiting' : ''}`;
-    scope.setAttribute('aria-pressed', String(isShowingAll));
+    const picker = byId('scope');
+    const choices = window.skirnirThreadList.scopeChoices(projects, elsewhere);
+    // A folder that has no threads left can't stay chosen.
+    if (!choices.some((c) => c.value === scope)) scope = '';
+    picker.hidden = !projects.length;
+    picker.replaceChildren(...choices.map((c) => new Option(c.label, c.value)));
+    picker.value = scope;
   }
 
   function drawHeader(state) {
     threads = state.threads;
     elsewhere = state.elsewhere;
+    projects = state.projects;
     const open = [...threads, ...elsewhere].find((t) => t.id === state.threadId);
     drawScope();
     byId('title').textContent = open ? open.title : 'New thread';
@@ -662,9 +667,9 @@
   }
 
   byId('history').addEventListener('click', () => setPanel(panel.hidden));
-  byId('scope').addEventListener('click', () => {
-    isShowingAll = !isShowingAll;
-    drawScope();
+  byId('scope').addEventListener('change', (event) => {
+    scope = event.target.value;
+    vscode.setState({ ...vscode.getState(), scope });
     drawEntries();
   });
   search.addEventListener('input', drawEntries);

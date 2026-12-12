@@ -22,7 +22,7 @@ Start a thread, watch it being written, and decide what the agent may do: approv
 <img src="images/answer.png" alt="An agent's answer in the chat tab" width="298" align="right">
 
 - Start a thread, choosing its model and access. Access is **Supervised** unless you change it.
-- Switch threads from the header: its title, **☰** for this folder's threads (pinned first, newest first, with a search box), **☆** to pin, **＋** for a new one. In the list you can also rename and archive a thread. **Show other folders** adds the threads of every other folder T3 knows, under a heading for each: open one, reply, answer its questions. A thread waiting for you is marked, in any folder.
+- Switch threads from the header: its title, **☰** for this folder's threads (pinned first, newest first, with a search box), **☆** to pin, **＋** for a new one. In the list you can also rename and archive a thread. A drop-down above the list picks **This folder**, **All projects**, or a single other folder, with how many of its threads wait for you: open one, reply, answer its questions. Your choice is kept while the tab is open. A thread waiting for you is marked, in any folder.
 - Read a thread as it is written, reply, or stop a run. A reply sent while the agent works is queued.
 - Answer approval requests: **Approve**, **Allow this session**, **Deny**, or the choices T3 offers for that request.
 - Answer the agent's questions: pick one or several options, or type your own.

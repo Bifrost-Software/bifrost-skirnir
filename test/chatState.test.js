@@ -36,7 +36,7 @@ test('building the state changes nothing, even for a thread that is no longer li
   assert.equal(state.picker, undefined);
   assert.equal(state.isLoading, true);
   assert.equal(given.threadId, 'gone');
-  assert.deepEqual(state.threads, [{ id: 't', title: 'T', folder: 'work', updatedAt: '1', isPinned: false, hasRequest: false, isWorking: false }]);
+  assert.deepEqual(state.threads, [{ id: 't', title: 'T', projectId: 'p', folder: 'work', updatedAt: '1', isPinned: false, hasRequest: false, isWorking: false }]);
 });
 
 test('folders match however their path is written', () => {
@@ -87,4 +87,34 @@ test('only the newest threads of other folders are sent', () => {
   const state = pageState({ screen: { name: 'chat' }, project, shell, thread: new ThreadState(), models: [], pending: [] });
   assert.equal(state.elsewhere.length, 100);
   assert.equal(state.elsewhere[0].id, 't149');
+});
+
+test('each other folder keeps its own newest threads', () => {
+  const shell = new ShellState();
+  const make = (projectId, n) => Array.from({ length: n }, (_, i) => ({ ...listed, id: `${projectId}${i}`, projectId, updatedAt: String(1000 + i) }));
+  const projects = [project, { id: 'q', workspaceRoot: '/a/q' }, { id: 'r', workspaceRoot: '/a/r' }];
+  shell.apply({ kind: 'snapshot', snapshot: { threads: [...make('q', 150), ...make('r', 3)], projects } });
+  const state = pageState({ screen: { name: 'chat' }, project, shell, thread: new ThreadState(), models: [], pending: [] });
+  assert.equal(state.elsewhere.filter((t) => t.projectId === 'q').length, 100);
+  assert.equal(state.elsewhere.filter((t) => t.projectId === 'r').length, 3);
+});
+
+const { projectsForPage } = require('../out/chatState');
+
+test('the project list holds the other folders that have threads, by name', () => {
+  const shell = new ShellState();
+  const make = (id, projectId) => ({ ...listed, id, projectId });
+  const projects = [project, { id: 'b', workspaceRoot: 'C:\\Dev\\beta' }, { id: 'a', workspaceRoot: 'C:\\Dev\\alpha' }, { id: 'empty', workspaceRoot: '/none' }];
+  shell.apply({ kind: 'snapshot', snapshot: { threads: [make('1', 'p'), make('2', 'b'), make('3', 'a'), make('4', 'gone')], projects } });
+  const names = projectsForPage(shell.visibleThreads(), shell, 'p').map((p) => [p.id, p.name]);
+  assert.deepEqual(names, [['a', 'alpha'], ['b', 'beta']]);
+});
+
+test('two folders with the same name are told apart by the folder above', () => {
+  const shell = new ShellState();
+  const make = (id, projectId) => ({ ...listed, id, projectId });
+  const projects = [project, { id: 'x', workspaceRoot: '/work/app' }, { id: 'y', workspaceRoot: '/play/app' }];
+  shell.apply({ kind: 'snapshot', snapshot: { threads: [make('1', 'x'), make('2', 'y')], projects } });
+  const names = projectsForPage(shell.visibleThreads(), shell, 'p').map((p) => p.name);
+  assert.deepEqual(names, ['play/app', 'work/app']);
 });

@@ -28,6 +28,7 @@ export interface ChatSource {
 export interface PageThread {
   readonly id: string;
   readonly title: string;
+  readonly projectId: string;
   /** The folder it belongs to, by name. */
   readonly folder: string;
   readonly updatedAt: string;
@@ -36,12 +37,31 @@ export interface PageThread {
   readonly isWorking: boolean;
 }
 
-/** How many threads of other folders are sent: they are redrawn with every change. */
+/** How many threads of each other folder are sent: they are redrawn with every change. */
 const ELSEWHERE_LIMIT = 100;
+
+/** A folder other than the open one that has threads, as the page's project list shows it. */
+export interface PageProject {
+  readonly id: string;
+  readonly name: string;
+}
 
 /** The last part of a folder's path, which is how people call it. */
 export function folderName(root: string | undefined): string {
   return root?.split(/[\\/]+/).filter(Boolean).pop() ?? 'Unknown folder';
+}
+
+/** The other folders that have threads, by name, with the parent folder added when two share a name. */
+export function projectsForPage(threads: readonly ShellThread[], shell: ShellState, openId: string | undefined): PageProject[] {
+  const ids = [...new Set(threads.map((t) => t.projectId))].filter((id) => id !== openId && shell.projects.has(id));
+  const named = ids.map((id) => ({ id, root: shell.projects.get(id)?.workspaceRoot ?? '' }));
+  const countOf = (name: string): number => named.filter((p) => folderName(p.root) === name).length;
+  const label = ({ id, root }: { id: string; root: string }): PageProject => {
+    const name = folderName(root);
+    const parent = root.split(/[\\/]+/).filter(Boolean).slice(-2, -1)[0];
+    return { id, name: countOf(name) > 1 && parent ? `${parent}/${name}` : name };
+  };
+  return named.map(label).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /** Pinned threads first, each group newest first. */
@@ -49,6 +69,7 @@ export function threadsForPage(threads: readonly ShellThread[], shell: ShellStat
   const list = threads.map((t) => ({
     id: t.id,
     title: t.title,
+    projectId: t.projectId,
     folder: folderName(shell.projects.get(t.projectId)?.workspaceRoot),
     updatedAt: t.updatedAt,
     isPinned: Boolean(t.pinnedAt),
@@ -64,6 +85,8 @@ export interface PageState {
   readonly threads?: readonly PageThread[];
   /** Threads of other folders, newest first. */
   readonly elsewhere?: readonly PageThread[];
+  /** The other folders that have threads. */
+  readonly projects?: readonly PageProject[];
   readonly threadId?: string;
   readonly picker?: Picker;
   readonly pending?: ChatSource['pending'];
@@ -84,6 +107,16 @@ function picker(source: ChatSource, threads: readonly ShellThread[]): Picker | u
   return open && threadChoices(open, models, Boolean(source.thread.activeRunId));
 }
 
+/** The threads of other folders, newest first, at most ELSEWHERE_LIMIT of each folder. */
+function otherThreads(all: readonly ShellThread[], openId: string | undefined): ShellThread[] {
+  const taken = new Map<string, number>();
+  return all.filter((t) => {
+    const count = (taken.get(t.projectId) ?? 0) + 1;
+    taken.set(t.projectId, count);
+    return t.projectId !== openId && count <= ELSEWHERE_LIMIT;
+  });
+}
+
 export function pageState(source: ChatSource): PageState {
   const { screen, project, shell, thread, threadId } = source;
   if (screen.name !== 'chat') {
@@ -95,7 +128,8 @@ export function pageState(source: ChatSource): PageState {
   return {
     screen,
     threads: threadsForPage(threads, shell),
-    elsewhere: threadsForPage(all.filter((t) => t.projectId !== project?.id).slice(0, ELSEWHERE_LIMIT), shell),
+    elsewhere: threadsForPage(otherThreads(all, project?.id), shell),
+    projects: projectsForPage(all, shell, project?.id),
     threadId,
     // A thread of another folder can be the open one, so its settings come from the whole list.
     picker: picker(source, all),

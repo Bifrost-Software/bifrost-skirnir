@@ -73,3 +73,24 @@ test('the search also matches a folder name, for other folders only', () => {
   assert.deepEqual(matching(away, 'alp', true), [away[0]]);
   assert.deepEqual(matching(away, 'alp'), []);
 });
+
+const { scoped, scopeChoices } = global.window.skirnirThreadList;
+
+test('the project list shows this folder, every folder, or one other folder', () => {
+  const here = [thread('h')];
+  const away = [{ ...thread('a'), projectId: 'q' }, { ...thread('b'), projectId: 'r' }];
+  assert.deepEqual(scoped(here, away, ''), { here, there: [] });
+  assert.deepEqual(scoped(here, away, 'all'), { here, there: away });
+  assert.deepEqual(scoped(here, away, 'q'), { here: [], there: [away[0]] });
+});
+
+test('the choices count each folder\'s threads and mark those that wait', () => {
+  const away = [{ projectId: 'q', hasRequest: true }, { projectId: 'q', hasRequest: false }, { projectId: 'r', hasRequest: false }];
+  const choices = scopeChoices([{ id: 'q', name: 'alpha' }, { id: 'r', name: 'beta' }], away);
+  assert.deepEqual(choices, [
+    { value: '', label: 'This folder' },
+    { value: 'all', label: 'All projects (3) ● 1 waiting' },
+    { value: 'q', label: 'alpha (2) ● 1 waiting' },
+    { value: 'r', label: 'beta (1)' },
+  ]);
+});

@@ -13,7 +13,7 @@ const HEADER = `<header id="bar" hidden>
 </header>
 <section id="threadPanel" hidden>
   <input id="search" type="search" placeholder="Search threads…" aria-label="Search threads">
-  <button id="scope" class="quiet" hidden aria-pressed="false">Show other folders</button>
+  <select id="scope" hidden aria-label="Which folders' threads to list"></select>
   <div id="entries"></div>
 </section>`;
 
