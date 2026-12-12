@@ -1,0 +1,22 @@
+name: Feature request
+description: Something Skírnir could do that it does not
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: The need first, not the solution. What is hard or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like Skírnir to do?
+    validations:
+      required: true
+  - type: textarea
+    id: t3
+    attributes:
+      label: Does T3's own app do this?
+      description: If so, where (screenshot or a link to its docs helps).

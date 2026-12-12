@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security problem
+    url: https://github.com/Bifrost-Software/bifrost-skirnir/security/advisories/new
+    about: Report it privately, not as a public issue.
+  - name: A problem with T3 itself
+    url: https://t3.codes/docs
+    about: Skírnir is an unofficial companion. Problems in T3's own app belong with T3.

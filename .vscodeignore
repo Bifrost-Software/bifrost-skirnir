@@ -18,3 +18,4 @@ RELEASING.md
 images/*.png
 !images/icon.png
 *.vsix
+SECURITY.md
