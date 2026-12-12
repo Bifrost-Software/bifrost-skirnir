@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.20.0 — 2026-12-13
+
+- Typing **@** in the message box suggests files of the folder in use (names first, then paths; `node_modules`, `.git` and build folders left out). Choosing one writes `@path` into the message as plain text. Threads and pull requests are not offered yet.
+
 ## 0.19.0 — 2026-12-13
 
 - Messages queued while the agent works are listed above the message box, each with ✎ edit, ▶ send now and ✕ remove. They no longer also appear in the thread itself. After Stop, T3 holds the queue; **Resume queue** lets it go on.
