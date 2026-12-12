@@ -2,6 +2,11 @@
 
 All notable changes to Skírnir.
 
+## 0.9.0 — 2026-12-12
+
+- The thread list has a drop-down in place of the **Show other folders** button: **This folder**, **All projects**, or any one other folder, each with its thread count and how many wait for you. The choice is kept while the tab is open. Folders that share a name are shown with the folder above them.
+- Each other folder now contributes up to its 100 newest threads, not 100 in all.
+
 ## 0.8.0 — 2026-12-12
 
 - The thread list can show the threads of other folders: **Show other folders** in the list adds them under a heading for each folder. Open one, reply to it, answer its questions, pin, rename or archive it from the chat tab. The search also matches folder names there.

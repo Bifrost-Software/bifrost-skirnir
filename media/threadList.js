@@ -31,6 +31,38 @@
     return wanted ? threads.filter((t) => text(t).includes(wanted)) : threads;
   }
 
+  /**
+   * What a choice in the project list shows: '' is this folder, 'all' every folder, anything else one folder.
+   * @param {object[]} threads This folder's threads.
+   * @param {{ projectId: string }[]} elsewhere Threads of other folders.
+   * @param {string} scope
+   * @returns {{ here: object[], there: object[] }}
+   */
+  function scoped(threads, elsewhere, scope) {
+    if (!scope) return { here: threads, there: [] };
+    if (scope === 'all') return { here: threads, there: elsewhere };
+    return { here: [], there: elsewhere.filter((t) => t.projectId === scope) };
+  }
+
+  /**
+   * The project list's choices, each other folder with how many of its threads wait for you.
+   * @param {{ id: string, name: string }[]} projects
+   * @param {{ projectId: string, hasRequest: boolean }[]} elsewhere
+   * @returns {{ value: string, label: string }[]}
+   */
+  function scopeChoices(projects, elsewhere) {
+    const waiting = (list) => list.filter((t) => t.hasRequest).length;
+    const mark = (n) => (n ? ` ● ${n} waiting` : '');
+    return [
+      { value: '', label: 'This folder' },
+      { value: 'all', label: `All projects (${elsewhere.length})${mark(waiting(elsewhere))}` },
+      ...projects.map((p) => {
+        const own = elsewhere.filter((t) => t.projectId === p.id);
+        return { value: p.id, label: `${p.name} (${own.length})${mark(waiting(own))}` };
+      }),
+    ];
+  }
+
   function node(tag, className, text) {
     const made = document.createElement(tag);
     if (className) made.className = className;
@@ -110,5 +142,5 @@
     into.replaceChildren(...parts);
   }
 
-  window.skirnirThreadList = { ago, matching, draw };
+  window.skirnirThreadList = { ago, matching, scoped, scopeChoices, draw };
 })();

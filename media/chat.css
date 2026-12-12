@@ -360,9 +360,8 @@ header {
   display: flex;
 }
 #scope {
-  align-self: flex-start;
+  align-self: stretch;
   margin-bottom: 4px;
-  color: var(--vscode-textLink-foreground);
 }
 .thread-heading.folder {
   text-transform: none;
