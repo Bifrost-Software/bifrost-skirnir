@@ -165,6 +165,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         return this.actions.snooze(message);
       case 'rename':
         return this.actions.rename(message);
+      case 'fork':
+        return this.actions.fork(message);
       default:
         return this.handleAction(message);
     }

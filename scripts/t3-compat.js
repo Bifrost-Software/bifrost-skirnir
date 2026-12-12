@@ -153,6 +153,28 @@ async function checkWorkspace(connection, shell, project, folder) {
   assert.ok(!samePath(path, folder), 'a worktree thread works in the folder itself');
 }
 
+/**
+ * A fork needs a finished turn, which a throwaway server without an agent has none of. A side chat does not, and
+ * is listed as the source's child.
+ */
+async function checkFork(connection, shell, threadId) {
+  const fork = (sideChat) =>
+    connection.command({
+      type: 'thread.fork',
+      createdBy: 'user',
+      creationSource: 'web',
+      sourceThreadId: threadId,
+      targetThreadId: randomUUID(),
+      sourcePoint: { type: 'latest_stable' },
+      sideChat,
+      title: 'Compat fork',
+    });
+  await assert.rejects(fork(false), /stable source run/i, 'a fork without a finished turn is not refused with a reason');
+  await fork(true);
+  const child = await until('the side chat', ANSWER_MS, () => [...shell.threads.values()].find((t) => t.title === 'Compat fork'));
+  assert.ok(child, 'a side chat is not listed');
+}
+
 /** Settling and snoozing, which the list's buttons do, and that T3 reports each. Indefinitely is a date at the end of time. */
 async function checkSettling(connection, threadId, seen) {
   await connection.command({ type: 'thread.settle', threadId });
@@ -176,6 +198,7 @@ async function checkManagement(connection, shell, project, other, folder) {
   await checkOtherFolder(connection, shell, project, other);
   await checkSteer(connection, threadId);
   await checkQueue(connection, threadId);
+  await checkFork(connection, shell, threadId);
   await checkWorkspace(connection, shell, project, folder);
   await connection.command({ type: 'thread.pin', threadId });
   await seen('the pin', (t) => t?.pinnedAt);

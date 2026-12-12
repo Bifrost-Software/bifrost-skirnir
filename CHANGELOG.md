@@ -2,6 +2,11 @@
 
 All notable changes to Skírnir.
 
+## 0.22.0 — 2026-12-13
+
+- Threads in the list can be **forked** (⑂): the new thread continues from the latest finished turn of the old one, or starts as a **side chat**, which T3 can merge back. The new thread opens at once. T3 only forks from a finished turn, so a thread that has not finished one can only be a side chat; otherwise a message says so.
+- The daily T3 check also covers forking.
+
 ## 0.21.0 — 2026-12-13
 
 - Starting a thread in a Git folder offers where it works: **In the folder** (as before) or **New worktree from** a branch, so the agent gets its own copy and the folder is left alone. T3 makes the worktree under its own folder. The choice is shown only while starting a thread. Other folders and folders that are no repository start in the folder, as before.
