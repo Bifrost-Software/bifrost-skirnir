@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.17.0 — 2026-12-12
+
+- A long thread shows its newest 200 items, as before, and now says how many earlier ones are not shown, with **Show more** for another 200 and **Open in T3**. The page keeps your place when earlier items appear above it. Going to another thread starts at 200 again.
+
 ## 0.16.0 — 2026-12-12
 
 - Threads in the list can be **settled** (✓, put away as finished; ↺ reopens it) and **snoozed** (☾, for an hour, three hours, tomorrow morning, next Monday or indefinitely; ☀ wakes it now). Snoozed and settled threads move to their own headings under the rest, as in T3's own list.

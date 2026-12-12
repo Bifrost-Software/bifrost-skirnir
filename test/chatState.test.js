@@ -25,7 +25,7 @@ test('only the newest items are sent', () => {
   const state = pageState(source({ thread, threadId: 't' }));
   assert.equal(state.items.length, 200);
   assert.equal(state.items[0].id, 'i1');
-  assert.equal(state.hasEarlier, true);
+  assert.equal(state.earlier, 1);
   assert.equal(state.isLoading, false);
 });
 
@@ -147,4 +147,16 @@ test('a thread settled or snoozed in T3 is passed on as such, and a snooze that 
     ['awake', false, null],
     ['plain', false, null],
   ]);
+});
+
+test('each request for earlier items shows another step of them, and never fewer than the first step', () => {
+  const thread = new ThreadState();
+  const turnItems = Array.from({ length: 450 }, (_, i) => ({ id: `i${i}`, ordinal: i, type: 'x', status: 's' }));
+  thread.apply({ kind: 'snapshot', projection: { turnItems } });
+  const at = (shown) => pageState(source({ thread, threadId: 't', shown }));
+  assert.deepEqual([at(undefined).items.length, at(undefined).earlier], [200, 250]);
+  assert.deepEqual([at(400).items.length, at(400).earlier], [400, 50]);
+  assert.deepEqual([at(600).items.length, at(600).earlier], [450, 0]);
+  assert.equal(at(10).items.length, 200);
+  assert.equal(at(400).items[0].id, 'i50');
 });

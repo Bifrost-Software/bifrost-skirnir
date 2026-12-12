@@ -4,8 +4,8 @@ import { Choice, newThreadChoices, Picker, threadChoices } from './choices';
 import { Model, ProviderTools, ShellProject, ShellState, ShellThread, ThreadState } from './live';
 import { itemForPage, PageItem } from './pageData';
 
-/** Older items are left to T3's own page. */
-const SHOWN_ITEMS = 200;
+/** How many of a thread's newest items are shown, and how many more each request for earlier ones adds. */
+export const ITEMS_STEP = 200;
 
 export type Screen =
   | { readonly name: 'stopped' | 'connect' | 'noProject' | 'connecting' }
@@ -23,6 +23,8 @@ export interface ChatSource {
   readonly tools?: Readonly<Record<string, ProviderTools>>;
   /** What was last used to start a thread in this folder. */
   readonly savedChoice?: Choice;
+  /** How many of the thread's newest items to send. */
+  readonly shown?: number;
   /** What goes with the next message. */
   readonly pending: readonly { readonly id: string; readonly label: string }[];
 }
@@ -103,7 +105,8 @@ export interface PageState {
   readonly pending?: ChatSource['pending'];
   readonly isLoading?: boolean;
   readonly isWorking?: boolean;
-  readonly hasEarlier?: boolean;
+  /** How many items before the first one sent are held but not sent. */
+  readonly earlier?: number;
   readonly items?: readonly PageItem[];
 }
 
@@ -136,6 +139,7 @@ export function pageState(source: ChatSource): PageState {
   const all = shell.visibleThreads();
   const threads = project ? shell.threadsOf(project.id) : [];
   const items = threadId ? thread.list() : [];
+  const shown = Math.max(ITEMS_STEP, source.shown ?? ITEMS_STEP);
   return {
     screen,
     threads: threadsForPage(threads, shell),
@@ -149,9 +153,9 @@ export function pageState(source: ChatSource): PageState {
     pending: source.pending,
     isLoading: Boolean(threadId) && !thread.isLoaded,
     isWorking: Boolean(threadId && thread.activeRunId),
-    hasEarlier: items.length > SHOWN_ITEMS,
+    earlier: Math.max(0, items.length - shown),
     items: items
-      .slice(-SHOWN_ITEMS)
+      .slice(-shown)
       .map((item) => itemForPage(item, Boolean(item.requestId && thread.isPending(item.requestId)))),
   };
 }
