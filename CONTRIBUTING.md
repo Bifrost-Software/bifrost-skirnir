@@ -1,5 +1,11 @@
 # Working on Skírnir
 
+## Issues and feedback
+
+Bugs and feature requests come in as GitHub issues, through the forms in `.github/ISSUE_TEMPLATE`. Jira (project EXT) is the private backlog. When an issue is accepted, create the Jira item with the same summary, put the issue's link in its description, and comment on the issue with the item's key. Close the issue when the release that fixes it is out, and say which version.
+
+Security problems are reported privately: see [SECURITY.md](SECURITY.md).
+
 ## Making a change
 
 `main` is the default branch and is protected. Work on a branch named after its item (`EXT-28-thread-list`), start commit messages with that key, and open a pull request into `main`. It can be merged, squashed or rebased, once **CI / passed** is green.

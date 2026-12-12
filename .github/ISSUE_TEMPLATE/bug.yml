@@ -1,0 +1,43 @@
+name: Bug report
+description: Something in Skírnir does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. If the chat stopped working after T3 updated, the T3 version below is the most useful detail.
+        Do not paste pairing links, tokens or sign-in codes. For a security problem, use the private report link in the SECURITY file instead.
+  - type: input
+    id: skirnir
+    attributes:
+      label: Skírnir version
+      description: In the Extensions view, or the version after "Skírnir" in the output panel.
+    validations:
+      required: true
+  - type: input
+    id: t3
+    attributes:
+      label: T3 version
+      description: Desktop app or `t3 --version`. Say which one you use.
+    validations:
+      required: true
+  - type: input
+    id: editor
+    attributes:
+      label: Editor and operating system
+      description: For example VS Code 1.9x on Windows 11. Other editors (Cursor, VSCodium) are not tested yet, so say if you use one.
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Steps to repeat it help most. Screenshots are welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: "Output panel, channel Skírnir. Remove anything private first."
+      render: text

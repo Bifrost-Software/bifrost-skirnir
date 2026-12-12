@@ -56,7 +56,13 @@ This view can't approve a command or file change. A bell marks such a thread: ap
 The chat tab uses the same interface as T3's own app. T3 doesn't document it, so **a T3 update can break the chat tab**. If it does:
 
 - The chat says so and offers **Open T3's Page**. That page and the Threads view don't depend on this interface.
-- Check for a newer Skírnir, or [report the problem](https://github.com/Bifrost-Software/bifrost-skirnir/issues) with your T3 version.
+- Check for a newer Skírnir, or [report the problem](https://github.com/Bifrost-Software/bifrost-skirnir/issues/new/choose) with your T3 version.
+
+## Feedback
+
+- A bug: [open a bug report](https://github.com/Bifrost-Software/bifrost-skirnir/issues/new/choose). It asks for the Skírnir and T3 versions, your editor and what happened.
+- An idea: open a feature request from the same page. Saying what you are trying to do helps more than naming a solution.
+- A security problem: [report it privately](https://github.com/Bifrost-Software/bifrost-skirnir/security/advisories/new), as described in [SECURITY.md](SECURITY.md).
 
 The chat was last tested with T3 **0.1.15**.
 
