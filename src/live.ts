@@ -418,6 +418,11 @@ export class ShellState {
     }
   }
 
+  /** How many threads have an agent working, in every project: T3 has one server for all of them. */
+  workingCount(): number {
+    return [...this.threads.values()].filter((t) => t.activeRunId !== null && !t.archivedAt && !t.deletedAt).length;
+  }
+
   /** A project's own threads, newest first. */
   threadsOf(projectId: string): ShellThread[] {
     return [...this.threads.values()]

@@ -662,6 +662,7 @@
     input.focus();
   });
   byId('open').addEventListener('click', () => post('openInT3'));
+  byId('handOver').addEventListener('click', () => post('handOver'));
   byId('send').addEventListener('click', handleSend);
   byId('addFile').addEventListener('click', () => post('attachFile'));
   byId('addSelection').addEventListener('click', () => post('attachSelection'));

@@ -85,7 +85,7 @@ The chat was last tested with T3 **0.1.15**.
 |---|---|
 | Skírnir: Open | Starts T3 if needed and opens its page beside your editor |
 | Skírnir: Pair Browser Again | Logs the browser in again, if T3 shows its pairing screen |
-| Skírnir: Start / Stop / Restart Server | Manage the server for this workspace |
+| Skírnir: Start / Stop / Restart Server | Manage the server for this workspace. **Stop Server** also has a button in the Threads view and **⏏** in the chat tab: it frees T3 for the desktop app |
 | Skírnir: Open in External Browser | T3's page in your normal browser |
 | Skírnir: Disconnect Chat | Forgets the chat tab's connection |
 | Skírnir: Sign In / Sign Out of Threads View | Manage the Threads view's sign-in |
@@ -104,7 +104,7 @@ If you leave the three commands at their defaults and an installed `t3` exists (
 | `skirnir.passWorkspaceFolder` | `false` | Appends the folder path to the command, as the working folder for agent sessions |
 | `skirnir.serverUrl` | empty | Use a server you already run (e.g. `t3 up`) instead of starting one. Accepts a pairing link. **Connect** then asks you to paste one |
 | `skirnir.autoStart` | `false` | Start T3 when a workspace opens |
-| `skirnir.keepServerRunning` | `false` | Leave T3 running after VS Code closes (for phone access). **Stop Server** can't stop it from a later window; end its process |
+| `skirnir.keepServerRunning` | `false` | Leave T3 running after VS Code closes (for phone access). **Stop Server** still stops one Skírnir started, even from a later window |
 | `skirnir.startupTimeoutSeconds` | `120` | The first `npx` run downloads T3 |
 
 ## Good to know
@@ -112,7 +112,7 @@ If you leave the three commands at their defaults and an installed `t3` exists (
 - **T3's full page is a browser tab.** T3 forbids embedding it, so it opens beside your editor. The chat tab is Skírnir's own and covers less.
 - **The Threads view updates** every 5 seconds while visible. It shows the 30 newest threads of the first folder in a multi-folder workspace.
 - **Integrated browser.** Skírnir opens it with a command that isn't part of VS Code's extension API. If the command is missing, T3 opens in your normal browser.
-- **Desktop app says "This T3 home is unavailable"?** Skírnir's own server is running, and only one server can use T3's data. Run **Skírnir: Stop Server**, open the app, then click **Skírnir** again.
+- **Desktop app says "This T3 home is unavailable"?** Skírnir's own server is running, and only one server can use T3's data. Stop it with **⏏** in the chat tab, the plug button in the Threads view, or **Skírnir: Stop Server**. If an agent is still working, Skírnir asks first, because stopping T3 ends its run. Then open the app: Skírnir connects to it by itself and never starts a server again unasked. A server Skírnir didn't start is left alone: quit the desktop app or the other VS Code window that runs it.
 - **Pairing screen?** The login expired or was cleared. Run **Skírnir: Pair Browser Again**. If `skirnir.serverUrl` points at another machine, paste a new pairing link from that machine into the setting.
 
 ## Licence

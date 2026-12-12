@@ -9,6 +9,7 @@ const HEADER = `<header id="bar" hidden>
   <button id="history" class="quiet" title="Threads in this folder" aria-expanded="false">☰</button>
   <button id="new" class="quiet" title="New thread">＋</button>
   <button id="open" class="quiet" title="Open in T3">↗</button>
+  <button id="handOver" class="quiet" title="Stop the T3 server Skírnir started, to free T3 for the desktop app">⏏</button>
 </header>
 <section id="threadPanel" hidden>
   <input id="search" type="search" placeholder="Search threads…" aria-label="Search threads">

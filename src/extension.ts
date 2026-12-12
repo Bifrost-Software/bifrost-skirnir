@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { T3Server } from './server';
 import { openT3 } from './browser';
 import { ChatView } from './chat';
+import { handOver } from './handOver';
 import { Thread, ThreadsView } from './threads';
 
 let server: T3Server | undefined;
@@ -11,7 +12,7 @@ type WithErrors = <A extends unknown[]>(fn: (...args: A) => Promise<unknown>) =>
 
 export function activate(context: vscode.ExtensionContext): void {
   const output = vscode.window.createOutputChannel('Skírnir');
-  server = new T3Server(output);
+  server = new T3Server(output, context.globalState);
   const t3 = server;
   const status = statusBar(t3);
   const threads = new ThreadsView(context, t3, output);
@@ -22,7 +23,7 @@ export function activate(context: vscode.ExtensionContext): void {
     output,
     status,
     t3,
-    ...serverCommands(context, t3, output, withErrors),
+    ...serverCommands(context, t3, output, withErrors, () => chat.workingCount()),
     threads,
     chat,
     ...chatCommands(chat, withErrors),
@@ -93,28 +94,19 @@ function serverCommands(
   context: vscode.ExtensionContext,
   t3: T3Server,
   output: vscode.OutputChannel,
-  withErrors: WithErrors
+  withErrors: WithErrors,
+  working: () => number
 ): vscode.Disposable[] {
   const { registerCommand } = vscode.commands;
   return [
     registerCommand('skirnir.openPanel', withErrors(() => openT3(context, t3))),
     registerCommand('skirnir.pairBrowser', withErrors(() => openT3(context, t3, { shouldForcePair: true }))),
     registerCommand('skirnir.startServer', withErrors(() => t3.start())),
-    registerCommand('skirnir.stopServer', withErrors(() => stopServer(t3))),
+    registerCommand('skirnir.stopServer', withErrors(() => handOver(t3, working))),
     registerCommand('skirnir.restartServer', withErrors(() => t3.restart())),
     registerCommand('skirnir.openInBrowser', withErrors(() => openT3(context, t3, { isExternal: true }))),
     registerCommand('skirnir.showOutput', () => output.show()),
   ];
-}
-
-async function stopServer(t3: T3Server): Promise<void> {
-  if (t3.state !== 'external') {
-    return t3.stop();
-  }
-  void vscode.window.showInformationMessage(
-    `Skírnir didn't start the T3 server at ${t3.url} in this window, so it can't stop it. ` +
-      "If the desktop app runs it, quit the app. Otherwise end the server's process."
-  );
 }
 
 function chatCommands(chat: ChatView, withErrors: WithErrors): vscode.Disposable[] {
