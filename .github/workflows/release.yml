@@ -3,6 +3,7 @@ name: Release
 # A new version number on main is a release: it is packaged, published to the VS Code Marketplace,
 # tagged and given a GitHub release. A push with an already released version does nothing.
 # Publishing stays off until the repository variable MARKETPLACE_PUBLISH is "true"; see RELEASING.md.
+# Open VSX (Cursor, VSCodium and similar) has its own switch, OPEN_VSX_PUBLISH.
 on:
   push:
     branches: [main]
@@ -84,3 +85,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
+
+  open-vsx:
+    needs: [version, build]
+    if: vars.OPEN_VSX_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    # Limited to main in the repository's settings; holds the OVSX_PAT secret.
+    environment: open-vsx
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+      - run: npx --no-install ovsx publish --skip-duplicate --packagePath *.vsix
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
