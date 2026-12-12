@@ -2,6 +2,7 @@
 // No VS Code imports, so it can be run and tested with plain Node.
 import {
   ACCESS,
+  MODES,
   Model,
   ModelSelection,
   OptionDescriptor,
@@ -15,12 +16,13 @@ import {
 export const CHOICE_KEY = 'chatChoice';
 
 /** The model and access last used to start a thread. */
-export type Choice = ModelSelection & { readonly access: string };
+export type Choice = ModelSelection & { readonly access: string; readonly mode?: string };
 
 interface ModelChoice {
   readonly value: string;
   readonly label: string;
   readonly group: string;
+  readonly canPlan: boolean;
   readonly settings: readonly OptionDescriptor[];
 }
 
@@ -30,6 +32,8 @@ export interface Picker {
   readonly values: Readonly<Record<string, string | boolean>>;
   readonly access: typeof ACCESS;
   readonly chosenAccess: string | undefined;
+  readonly modes: typeof MODES;
+  readonly chosenMode: string;
   readonly isLocked: boolean;
 }
 
@@ -39,7 +43,7 @@ export function modelKey(selection: ModelSelection): string {
 
 /** A model as the page lists it, with the settings it offers. */
 function modelChoice(model: Model): ModelChoice {
-  return { value: modelKey(model), label: model.name, group: model.provider, settings: model.settings };
+  return { value: modelKey(model), label: model.name, group: model.provider, canPlan: model.canPlan, settings: model.settings };
 }
 
 /** The selection T3 stores: the model, with any settings the page chose for it. */
@@ -55,7 +59,7 @@ export function threadChoices(thread: ShellThread, models: readonly Model[], isR
   // A model T3 no longer offers is still what this thread has.
   if (current && thread.modelSelection && !offered.some((m) => m.value === current)) {
     const { model, instanceId } = thread.modelSelection;
-    offered.push({ value: current, label: model, group: instanceId, settings: [] });
+    offered.push({ value: current, label: model, group: instanceId, canPlan: false, settings: [] });
   }
   const settings = models.find((m) => modelKey(m) === current)?.settings ?? [];
   return {
@@ -64,6 +68,8 @@ export function threadChoices(thread: ShellThread, models: readonly Model[], isR
     values: optionValues(settings, thread.modelSelection?.options),
     access: ACCESS,
     chosenAccess: thread.runtimeMode,
+    modes: MODES,
+    chosenMode: thread.interactionMode === 'plan' ? 'plan' : 'default',
     isLocked: Boolean(thread.activeRunId) || isRunActive,
   };
 }
@@ -87,6 +93,8 @@ export function newThreadChoices(
     values: optionValues(model?.settings ?? [], chosen?.options),
     access: ACCESS,
     chosenAccess: last?.access ?? ACCESS[0].value,
+    modes: MODES,
+    chosenMode: last?.mode === 'plan' ? 'plan' : 'default',
     isLocked: false,
   };
 }

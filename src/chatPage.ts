@@ -40,6 +40,7 @@ ${HEADER}
   <textarea id="input" rows="3"></textarea>
   <div id="picker" class="row" hidden>
     <select id="model" aria-label="Model"></select>
+    <select id="mode" aria-label="Mode" title="Build does the work; Plan only proposes a plan first" hidden></select>
     <select id="access" aria-label="Access" title="What the agent may do without asking"></select>
   </div>
   <div id="options" class="row" hidden></div>

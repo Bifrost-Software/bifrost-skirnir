@@ -20,6 +20,7 @@
   const input = byId('input');
   const model = byId('model');
   const access = byId('access');
+  const mode = byId('mode');
   const options = byId('options');
   /** The latest picker state, for redrawing the settings when another model is chosen. */
   let choices;
@@ -414,7 +415,11 @@
     }
     apply(model, picker.model, key);
     apply(access, picker.chosenAccess, key);
-    model.disabled = access.disabled = picker.isLocked;
+    if (!mode.options.length) {
+      mode.replaceChildren(...picker.modes.map((m) => new Option(m.label, m.value)));
+    }
+    apply(mode, picker.chosenMode, key);
+    model.disabled = access.disabled = mode.disabled = picker.isLocked;
     choices = { ...picker, key };
     drawSettings();
   }
@@ -422,6 +427,8 @@
   /** One list per setting of the selected model, such as reasoning effort. */
   function drawSettings() {
     const settings = choices.models.find((m) => m.value === model.value)?.settings ?? [];
+    // Only an agent that has a Plan mode gets the switch.
+    mode.hidden = !choices.models.find((m) => m.value === model.value)?.canPlan;
     // Another model starts on its own defaults.
     const values = model.value === choices.model ? choices.values : {};
     const signature = JSON.stringify([choices.key, model.value, settings, values]);
@@ -609,7 +616,7 @@
       if (isSending || (!input.value.trim() && !hasPending)) return;
       isSending = true;
       problem.hidden = true;
-      post('send', { text: input.value, model: model.value, access: access.value, options: settingValues(), delivery });
+      post('send', { text: input.value, model: model.value, access: access.value, mode: mode.value, options: settingValues(), delivery });
     });
   }
 
@@ -706,6 +713,7 @@
     if (threadId) post('change', { threadId, model: model.value });
   });
   access.addEventListener('change', () => threadId && post('change', { threadId, access: access.value }));
+  mode.addEventListener('change', () => threadId && post('change', { threadId, mode: mode.value }));
   byId('new').addEventListener('click', () => {
     setPanel(false);
     post('select', { threadId: '' });
@@ -738,6 +746,7 @@
       showProblem(data.text);
       delete model.dataset.applied;
       delete access.dataset.applied;
+      delete mode.dataset.applied;
       delete options.dataset.signature;
       isSending = false;
       answered.clear();

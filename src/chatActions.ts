@@ -8,7 +8,7 @@ import { CHOICE_KEY, modelKey, selectionFor } from './choices';
 import { dispatchModeFor } from './dispatch';
 import { currentFolder } from './folder';
 import { record } from './guards';
-import { ACCESS, Item, LiveConnection, ModelSelection, withPromptOptions } from './live';
+import { ACCESS, Item, LiveConnection, MODES, ModelSelection, withPromptOptions } from './live';
 import { answersFor, approvalChoices, PageMessage } from './pageData';
 import { T3Server } from './server';
 import { environmentId } from './t3env';
@@ -148,13 +148,26 @@ export class ChatActions {
       throw new Error('Not connected to this thread, so nothing was changed.');
     }
     if (thread.activeRunId || this.session.thread.activeRunId) {
-      throw new Error('Wait until the agent is done, or stop it, before changing the model or access.');
+      throw new Error('Wait until the agent is done, or stop it, before changing the model, mode or access.');
     }
     await this.changeModel(connection, threadId, thread.modelSelection, message);
+    await this.changeMode(connection, threadId, thread.interactionMode, message.mode);
     const { access } = message;
     if (ACCESS.some((a) => a.value === access) && access !== thread.runtimeMode) {
       await connection.command({ type: 'thread.runtime-mode.set', threadId, runtimeMode: access });
       this.output.appendLine(`[skirnir] Chat: thread ${threadId} now has access ${access}.`);
+    }
+  }
+
+  private async changeMode(
+    connection: LiveConnection,
+    threadId: string,
+    current: string | undefined,
+    mode: string | undefined
+  ): Promise<void> {
+    if (MODES.some((m) => m.value === mode) && mode !== (current ?? 'default')) {
+      await connection.command({ type: 'thread.interaction-mode.set', threadId, interactionMode: mode });
+      this.output.appendLine(`[skirnir] Chat: thread ${threadId} now works in mode ${mode}.`);
     }
   }
 
@@ -199,14 +212,16 @@ export class ChatActions {
   }
 
   /** Starts a thread in the open folder with its first message. */
-  private async launch(connection: LiveConnection, typed: string, { model, access, options }: PageMessage): Promise<void> {
+  private async launch(connection: LiveConnection, typed: string, { model, access, options, mode }: PageMessage): Promise<void> {
     const project = this.session.project();
     const chosen = this.session.models.find((m) => modelKey(m) === model);
     if (!project || !chosen || !ACCESS.some((a) => a.value === access)) {
       throw new Error('Choose a model and access level first. Is an agent signed in in T3?');
     }
     const modelSelection = selectionFor(chosen, options);
-    await this.context.workspaceState.update(CHOICE_KEY, { ...modelSelection, access });
+    // Plan only where the agent has it; the choice is kept either way.
+    const interactionMode = mode === 'plan' && chosen.canPlan ? 'plan' : 'default';
+    await this.context.workspaceState.update(CHOICE_KEY, { ...modelSelection, access, mode });
     const first = typed.split('\n')[0] || this.attachments.firstLabel || 'New thread';
     const { text, attachments, sent } = await this.compose(connection, typed, modelSelection);
     const threadId = randomUUID();
@@ -218,7 +233,7 @@ export class ChatActions {
       generateTitle: true,
       modelSelection,
       runtimeMode: access,
-      interactionMode: 'default',
+      interactionMode,
       workspaceStrategy: { type: 'root' },
       initialMessage: { messageId: randomUUID(), text, attachments },
     });
