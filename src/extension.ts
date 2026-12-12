@@ -3,6 +3,7 @@ import { T3Server } from './server';
 import { openT3 } from './browser';
 import { ChatView } from './chat';
 import { currentFolder, followFolder } from './folder';
+import { registerDiffView } from './diffView';
 import { handOver } from './handOver';
 import { reportProblem } from './reportProblem';
 import { Thread, ThreadsView } from './threads';
@@ -34,6 +35,7 @@ export function activate(context: vscode.ExtensionContext): SkirnirApi {
     ...serverCommands(context, t3, output, withErrors, () => chat.workingCount()),
     threads,
     chat,
+    registerDiffView(),
     ...chatCommands(chat, withErrors),
     ...threadCommands(threads, withErrors),
     vscode.workspace.onDidChangeConfiguration(handleSettingsChange)

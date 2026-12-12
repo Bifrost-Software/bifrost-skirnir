@@ -518,6 +518,10 @@ export interface Item {
   /** T3 leaves output out of the stream; ask for the item to get it. */
   readonly outputOmitted?: boolean;
   readonly fileName?: string;
+  /** file_change: the change as a unified diff, or the text before and after, when T3 sends them. */
+  readonly diffStr?: string;
+  readonly oldStr?: string;
+  readonly newStr?: string;
   readonly additions?: number;
   readonly deletions?: number;
   readonly message?: string;

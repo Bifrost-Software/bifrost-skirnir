@@ -5,10 +5,11 @@ import { Attachments } from './attachments';
 import { openT3 } from './browser';
 import { ChatSession } from './chatSession';
 import { CHOICE_KEY, modelKey, selectionFor } from './choices';
+import { openChange } from './diffView';
 import { dispatchModeFor } from './dispatch';
 import { snoozeChoices } from './snooze';
 import { currentFolder } from './folder';
-import { record } from './guards';
+import { record, text } from './guards';
 import { ACCESS, Item, LiveConnection, MODES, ModelSelection, withPromptOptions } from './live';
 import { answersFor, approvalChoices, PageMessage } from './pageData';
 import { T3Server } from './server';
@@ -121,6 +122,23 @@ export class ChatActions {
       const result = await connection?.call('orchestration.getTurnItem', { threadId, itemId });
       thread.keepOutput(itemId, record(record(result).item).output ?? '(no output)');
       this.session.draw();
+    }
+  }
+
+  /** Opens what an agent changed in a file as a diff. Asks T3 for the item when the stream left the change out. */
+  async openDiff({ itemId }: PageMessage): Promise<void> {
+    const { threadId, thread, connection } = this.session;
+    const held = thread.list().find((i) => i.id === itemId && i.type === 'file_change');
+    if (!threadId || !itemId || !held) {
+      throw new Error('That change is gone.');
+    }
+    if (await openChange(held)) {
+      return;
+    }
+    const fetched = record(record(await connection?.call('orchestration.getTurnItem', { threadId, itemId })).item);
+    const merged: Item = { ...held, diffStr: text(fetched.diffStr), oldStr: text(fetched.oldStr), newStr: text(fetched.newStr) };
+    if (!(await openChange(merged))) {
+      void vscode.window.showInformationMessage(`T3 did not send what changed in ${held.fileName ?? 'that file'}.`);
     }
   }
 
