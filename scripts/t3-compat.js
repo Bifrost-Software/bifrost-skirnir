@@ -11,6 +11,7 @@ const { promisify } = require('node:util');
 const { randomUUID } = require('node:crypto');
 const { exchangePairing, LiveConnection, SCOPES, ShellState } = require('../out/live');
 const { environmentId, samePath } = require('../out/t3env');
+const { INDEFINITELY } = require('../out/snooze');
 
 const run = promisify(execFile);
 const START_MS = 5 * 60_000;
@@ -112,6 +113,18 @@ async function checkSteer(connection, threadId) {
   await assert.rejects(dispatch({ type: 'steer_active', targetRunId: 'no-such-run' }), /not found/i, 'steer_active is not understood');
 }
 
+/** Settling and snoozing, which the list's buttons do, and that T3 reports each. Indefinitely is a date at the end of time. */
+async function checkSettling(connection, threadId, seen) {
+  await connection.command({ type: 'thread.settle', threadId });
+  await seen('the settle', (t) => t?.settledAt);
+  await connection.command({ type: 'thread.unsettle', threadId, reason: 'user' });
+  await seen('the reopen', (t) => t && !t.settledAt);
+  await connection.command({ type: 'thread.snooze', threadId, snoozedUntil: INDEFINITELY });
+  await seen('the snooze', (t) => t?.snoozedUntil);
+  await connection.command({ type: 'thread.unsnooze', threadId, reason: 'user' });
+  await seen('the wake', (t) => t && !t.snoozedUntil);
+}
+
 /**
  * What the thread list's buttons do: pin, unpin, rename and archive a thread, seen in the thread list.
  * A thread of another folder is listed with the others, and can be managed the same way.
@@ -128,6 +141,7 @@ async function checkManagement(connection, shell, project, other) {
   await seen('the unpin', (t) => t && !t.pinnedAt);
   await connection.command({ type: 'thread.metadata.update', threadId, title: 'Renamed' });
   await seen('the new title', (t) => t?.title === 'Renamed');
+  await checkSettling(connection, threadId, seen);
   // Plan and Build, which the chat's mode switch changes.
   for (const mode of ['plan', 'default']) {
     await connection.command({ type: 'thread.interaction-mode.set', threadId, interactionMode: mode });

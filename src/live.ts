@@ -429,6 +429,10 @@ export interface ShellThread {
   readonly archivedAt: string | null;
   /** When it was pinned in T3; pinned threads stay at the top. */
   readonly pinnedAt?: string | null;
+  /** When it was settled: put away as finished, until something new happens in it. */
+  readonly settledAt?: string | null;
+  /** Until when it is hidden from the active list. */
+  readonly snoozedUntil?: string | null;
   readonly deletedAt?: string | null;
   readonly lineage?: { relationshipToParent: string | null };
   readonly activeRunId: string | null;

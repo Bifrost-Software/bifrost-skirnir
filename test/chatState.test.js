@@ -36,7 +36,7 @@ test('building the state changes nothing, even for a thread that is no longer li
   assert.equal(state.picker, undefined);
   assert.equal(state.isLoading, true);
   assert.equal(given.threadId, 'gone');
-  assert.deepEqual(state.threads, [{ id: 't', title: 'T', projectId: 'p', folder: 'work', updatedAt: '1', isPinned: false, hasRequest: false, isWorking: false }]);
+  assert.deepEqual(state.threads, [{ id: 't', title: 'T', projectId: 'p', folder: 'work', updatedAt: '1', isPinned: false, isSettled: false, snoozedUntil: null, hasRequest: false, isWorking: false }]);
 });
 
 test('folders match however their path is written', () => {
@@ -124,4 +124,27 @@ test('the page is told which folder is "this folder"', () => {
   shell.apply({ kind: 'snapshot', snapshot: { threads: [], projects: [{ id: 'p', workspaceRoot: 'C:\\Dev\\work' }] } });
   const state = pageState({ screen: { name: 'chat' }, project: { id: 'p', workspaceRoot: 'C:\\Dev\\work' }, shell, thread: new ThreadState(), models: [], pending: [] });
   assert.equal(state.folder, 'work');
+});
+
+test('a thread settled or snoozed in T3 is passed on as such, and a snooze that ran out is not', () => {
+  const NOW = Date.parse('2026-12-12T12:00:00Z');
+  const make = (id, more) => ({ ...listed, id, ...more });
+  const shell = new ShellState();
+  const { threadsForPage } = require('../out/chatState');
+  const list = threadsForPage(
+    [
+      make('settled', { settledAt: '2026-12-10T00:00:00Z' }),
+      make('asleep', { snoozedUntil: '2026-12-13T09:00:00Z' }),
+      make('awake', { snoozedUntil: '2026-12-12T11:00:00Z' }),
+      make('plain', {}),
+    ],
+    shell,
+    NOW
+  );
+  assert.deepEqual(list.map((t) => [t.id, t.isSettled, t.snoozedUntil]), [
+    ['settled', true, null],
+    ['asleep', false, '2026-12-13T09:00:00Z'],
+    ['awake', false, null],
+    ['plain', false, null],
+  ]);
 });

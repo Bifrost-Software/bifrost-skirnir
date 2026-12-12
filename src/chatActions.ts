@@ -6,6 +6,7 @@ import { openT3 } from './browser';
 import { ChatSession } from './chatSession';
 import { CHOICE_KEY, modelKey, selectionFor } from './choices';
 import { dispatchModeFor } from './dispatch';
+import { snoozeChoices } from './snooze';
 import { currentFolder } from './folder';
 import { record } from './guards';
 import { ACCESS, Item, LiveConnection, MODES, ModelSelection, withPromptOptions } from './live';
@@ -14,7 +15,14 @@ import { T3Server } from './server';
 import { environmentId } from './t3env';
 
 /** The page's request, and the T3 command it stands for. */
-const MANAGE: Readonly<Record<string, string>> = { pin: 'thread.pin', unpin: 'thread.unpin', archive: 'thread.archive' };
+const MANAGE: Readonly<Record<string, { readonly type: string; readonly reason?: string }>> = {
+  pin: { type: 'thread.pin' },
+  unpin: { type: 'thread.unpin' },
+  archive: { type: 'thread.archive' },
+  settle: { type: 'thread.settle' },
+  unsettle: { type: 'thread.unsettle', reason: 'user' },
+  unsnooze: { type: 'thread.unsnooze', reason: 'user' },
+};
 
 export class ChatActions {
   constructor(
@@ -32,15 +40,33 @@ export class ChatActions {
     this.session.show(isKnown ? threadId : undefined);
   }
 
-  /** Pins, unpins or archives a thread of this folder, as T3's own list does. */
+  /** Pins, settles, wakes or archives a thread, as T3's own list does. */
   async manage({ type, threadId }: PageMessage): Promise<void> {
     const known = this.session.visible().find((t) => t.id === threadId);
     const command = MANAGE[type];
     if (!known || !command || !this.session.connection) {
       throw new Error('That thread is gone.');
     }
-    await this.session.connection.command({ type: command, threadId: known.id });
-    this.output.appendLine(`[skirnir] Chat: ${command} for thread ${known.id}.`);
+    await this.session.connection.command({ ...command, threadId: known.id });
+    this.output.appendLine(`[skirnir] Chat: ${command.type} for thread ${known.id}.`);
+  }
+
+  /** Asks how long to hide a thread, because a webview can't, and snoozes it that long. */
+  async snooze({ threadId }: PageMessage): Promise<void> {
+    const known = this.session.visible().find((t) => t.id === threadId);
+    if (!known || !this.session.connection) {
+      throw new Error('That thread is gone.');
+    }
+    const choices = snoozeChoices(new Date());
+    const pick = await vscode.window.showQuickPick(
+      choices.map((c) => c.label),
+      { title: 'Snooze thread', placeHolder: 'It comes back after this, or when it needs you' }
+    );
+    const until = choices.find((c) => c.label === pick)?.until;
+    if (until) {
+      await this.session.connection.command({ type: 'thread.snooze', threadId: known.id, snoozedUntil: until });
+      this.output.appendLine(`[skirnir] Chat: thread ${known.id} snoozed until ${until}.`);
+    }
   }
 
   /** Asks for a new title, because a webview can't, and gives the thread that one. */

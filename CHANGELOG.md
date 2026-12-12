@@ -2,6 +2,11 @@
 
 All notable changes to Skírnir.
 
+## 0.16.0 — 2026-12-12
+
+- Threads in the list can be **settled** (✓, put away as finished; ↺ reopens it) and **snoozed** (☾, for an hour, three hours, tomorrow morning, next Monday or indefinitely; ☀ wakes it now). Snoozed and settled threads move to their own headings under the rest, as in T3's own list.
+- The daily T3 check also covers settling and snoozing.
+
 ## 0.15.0 — 2026-12-12
 
 - The message box completes T3's commands and skills. Type `/` at the start of a message for the agent's slash commands (such as `/compact`), or `$` anywhere for its skills. Arrow keys move, Enter or Tab take the choice, Escape closes the list. The list follows the model chosen, and an agent that offers neither shows nothing.

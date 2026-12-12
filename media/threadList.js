@@ -91,13 +91,27 @@
   function row(thread, isOpen, act) {
     const main = node('button', 'thread-main');
     main.append(node('span', 'thread-title', thread.title || 'Untitled'));
-    const status = thread.hasRequest ? '● needs you' : thread.isWorking ? '… working' : '';
+    const status = thread.hasRequest
+      ? '● needs you'
+      : thread.isWorking
+        ? '… working'
+        : thread.snoozedUntil
+          ? 'snoozed'
+          : thread.isSettled
+            ? 'settled'
+            : '';
     main.append(node('span', thread.hasRequest ? 'thread-meta needs' : 'thread-meta', [status, ago(thread.updatedAt)].filter(Boolean).join(' · ')));
     main.addEventListener('click', () => act('select', thread.id));
     const actions = node('span', 'thread-actions');
     actions.append(
       action(thread.isPinned ? '★' : '☆', thread.isPinned ? 'Unpin' : 'Pin', () => act(thread.isPinned ? 'unpin' : 'pin', thread.id)),
       action('✎', 'Rename', () => act('rename', thread.id)),
+      thread.snoozedUntil
+        ? action('☀', 'Wake now', () => act('unsnooze', thread.id))
+        : action('☾', 'Snooze…', () => act('snooze', thread.id)),
+      thread.isSettled
+        ? action('↺', 'Reopen', () => act('unsettle', thread.id))
+        : action('✓', 'Settle: put it away as finished', () => act('settle', thread.id)),
       action('▣', 'Archive', () => act('archive', thread.id))
     );
     const made = node('div', isOpen ? 'thread-row open' : 'thread-row');
@@ -105,14 +119,29 @@
     return made;
   }
 
-  /** This folder's threads: pinned ones under their own heading. */
+  /**
+   * The sections of a list: pinned threads, the rest, then snoozed and settled ones, as T3's own list has them.
+   * @param {{ isPinned: boolean, isSettled?: boolean, snoozedUntil?: string | null }[]} threads
+   */
+  function sections(threads) {
+    const loose = threads.filter((t) => !t.isPinned);
+    return [
+      ['Pinned', threads.filter((t) => t.isPinned)],
+      ['Recent', loose.filter((t) => !t.snoozedUntil && !t.isSettled)],
+      ['Snoozed', loose.filter((t) => t.snoozedUntil)],
+      ['Settled', loose.filter((t) => !t.snoozedUntil && t.isSettled)],
+    ];
+  }
+
+  /** This folder's threads under a heading for each section, the first section needing none. */
   function hereRows(shown, openId, act) {
-    const pinned = shown.filter((t) => t.isPinned);
-    const recent = shown.filter((t) => !t.isPinned);
     const parts = [];
-    if (pinned.length) parts.push(node('h2', 'thread-heading', 'Pinned'), ...pinned.map((t) => row(t, t.id === openId, act)));
-    if (recent.length && pinned.length) parts.push(node('h2', 'thread-heading', 'Recent'));
-    parts.push(...recent.map((t) => row(t, t.id === openId, act)));
+    for (const [heading, list] of sections(shown)) {
+      if (!list.length) continue;
+      const isPlainRecent = heading === 'Recent' && !shown.some((t) => t.isPinned);
+      if (!isPlainRecent) parts.push(node('h2', 'thread-heading', heading));
+      parts.push(...list.map((t) => row(t, t.id === openId, act)));
+    }
     return parts;
   }
 
@@ -143,5 +172,5 @@
     into.replaceChildren(...parts);
   }
 
-  window.skirnirThreadList = { ago, matching, scoped, scopeChoices, draw };
+  window.skirnirThreadList = { ago, matching, scoped, scopeChoices, sections, draw };
 })();
