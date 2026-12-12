@@ -170,6 +170,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   /** Messages that do something in T3. */
   private handleAction(message: PageMessage): unknown {
     switch (message.type) {
+      case 'showEarlier':
+        return this.session.showEarlier();
       case 'openInT3':
         return this.actions.openInT3();
       case 'send':
@@ -221,6 +223,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         shell: this.session.shell,
         thread: this.session.thread,
         threadId: this.session.threadId,
+        shown: this.session.shown,
         models: this.session.models,
         tools: this.session.tools,
         savedChoice: this.context.workspaceState.get<Choice>(CHOICE_KEY),

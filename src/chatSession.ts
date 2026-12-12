@@ -1,6 +1,6 @@
 // What the chat knows right now: the connection, the lists, the open thread and the models.
 import * as vscode from 'vscode';
-import { Screen } from './chatState';
+import { ITEMS_STEP, Screen } from './chatState';
 import { currentFolder } from './folder';
 import { LiveConnection, Model, ProviderTools, ShellProject, ShellState, ShellThread, ThreadState } from './live';
 import { samePath } from './t3env';
@@ -10,6 +10,8 @@ export class ChatSession {
   shell = new ShellState();
   thread = new ThreadState();
   threadId?: string;
+  /** How many of the open thread's newest items are shown. */
+  shown = ITEMS_STEP;
   models: readonly Model[] = [];
   tools: Readonly<Record<string, ProviderTools>> = {};
   screen: Screen = { name: 'connecting' };
@@ -56,8 +58,15 @@ export class ChatSession {
     }
     this.unfollow();
     this.threadId = threadId;
+    this.shown = ITEMS_STEP;
     this.thread = new ThreadState();
     this.follow();
+    this.draw();
+  }
+
+  /** Shows another step of the open thread's earlier items. */
+  showEarlier(): void {
+    this.shown += ITEMS_STEP;
     this.draw();
   }
 

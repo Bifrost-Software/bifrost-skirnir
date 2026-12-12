@@ -12,7 +12,9 @@
   let folder = '';
   let activity = String(vscode.getState()?.activity ?? 'all');
   // The last list drawn, to draw again when the choice of activity changes.
-  let lastItems = { items: [], hasEarlier: false };
+  let lastItems = { items: [], earlier: 0 };
+  // Set when earlier items were asked for, so the page stays where it was when they appear above.
+  let isKeepingPlace = false;
   // Which folders the list shows survives the page being hidden and shown again.
   let scope = String(vscode.getState()?.scope ?? '');
   const log = byId('log');
@@ -339,12 +341,27 @@
     return grouped;
   }
 
-  function drawItems(all, hasEarlier) {
-    lastItems = { items: all, hasEarlier };
+  /** The row above the items: how many are not shown, with a way to show more or read them in T3. */
+  function earlierRow(earlier) {
+    const row = el('div', 'muted earlier');
+    row.append(el('span', undefined, `${earlier} earlier item${earlier === 1 ? '' : 's'} not shown. `));
+    row.append(
+      button('Show more', () => {
+        isKeepingPlace = true;
+        post('showEarlier');
+      }, 'quiet'),
+      button('Open in T3', () => post('openInT3'), 'quiet')
+    );
+    return row;
+  }
+
+  function drawItems(all, earlier) {
+    lastItems = { items: all, earlier };
+    const fromBottom = log.scrollHeight - log.scrollTop;
     const items = window.skirnirActivity.visible(all, activity);
     const isAtBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     const nodes = [];
-    if (hasEarlier) nodes.push(el('div', 'muted', 'Older messages: open the thread in T3.'));
+    if (earlier) nodes.push(earlierRow(earlier));
     for (const item of group(items)) {
       const key = JSON.stringify(item) + answered.has(item.requestId);
       let entry = drawn.get(item.id);
@@ -362,7 +379,13 @@
       if (log.children[i] !== node) log.insertBefore(node, log.children[i] ?? null);
     });
     while (log.children.length > nodes.length) log.lastChild.remove();
-    if (isAtBottom) log.scrollTop = log.scrollHeight;
+    if (isAtBottom) {
+      log.scrollTop = log.scrollHeight;
+    } else if (isKeepingPlace) {
+      // Items were added above what is being read: keep the same distance from the bottom.
+      log.scrollTop = log.scrollHeight - fromBottom;
+      isKeepingPlace = false;
+    }
   }
 
   function notice(text, label, type) {
@@ -664,7 +687,7 @@
       log.replaceChildren(el('div', 'muted', 'Loading…'));
       drawn.clear();
     } else {
-      drawItems(state.items, state.hasEarlier);
+      drawItems(state.items, state.earlier);
     }
   }
 
@@ -754,7 +777,7 @@
   activityChoice.addEventListener('change', () => {
     activity = activityChoice.value;
     vscode.setState({ ...vscode.getState(), activity });
-    drawItems(lastItems.items, lastItems.hasEarlier);
+    drawItems(lastItems.items, lastItems.earlier);
   });
   byId('history').addEventListener('click', () => setPanel(panel.hidden));
   byId('scope').addEventListener('change', (event) => {
