@@ -59,3 +59,17 @@ test('titles are added as text, never as markup', () => {
   assert.equal(elements(into).filter((n) => n.tagName === 'IMG').length, 0);
   assert.ok(elements(into).some((n) => n.children.includes('<img src=x onerror=alert(1)>')));
 });
+
+test('threads of other folders sit under a heading for each folder', () => {
+  const into = global.document.createElement('div');
+  const away = (id, folder, more) => thread(id, { folder, ...more });
+  draw(into, [thread('here')], { query: '', act: () => {}, elsewhere: [away('x1', 'alpha'), away('y1', 'beta'), away('x2', 'alpha')] });
+  const headings = elements(into).filter((n) => n.className === 'thread-heading folder').map((n) => n.children[0]);
+  assert.deepEqual(headings, ['alpha', 'beta']);
+});
+
+test('the search also matches a folder name, for other folders only', () => {
+  const away = [{ title: 'Fix', folder: 'alpha' }, { title: 'Docs', folder: 'beta' }];
+  assert.deepEqual(matching(away, 'alp', true), [away[0]]);
+  assert.deepEqual(matching(away, 'alp'), []);
+});

@@ -32,6 +32,11 @@ export class ChatSession {
     return project ? this.shell.threadsOf(project.id) : [];
   }
 
+  /** The threads of every folder, as the thread list may offer them. */
+  visible(): readonly ShellThread[] {
+    return this.shell.visibleThreads();
+  }
+
   become(screen: Screen): void {
     this.screen = screen;
     this.draw();
@@ -98,7 +103,7 @@ export class ChatSession {
     if (this.screen.name !== 'chat') {
       return;
     }
-    const isListed = (id: string | undefined) => this.threads().some((t) => t.id === id);
+    const isListed = (id: string | undefined) => this.visible().some((t) => t.id === id);
     if (isListed(this.launched)) {
       this.launched = undefined;
     }

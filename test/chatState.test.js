@@ -36,7 +36,7 @@ test('building the state changes nothing, even for a thread that is no longer li
   assert.equal(state.picker, undefined);
   assert.equal(state.isLoading, true);
   assert.equal(given.threadId, 'gone');
-  assert.deepEqual(state.threads, [{ id: 't', title: 'T', updatedAt: '1', isPinned: false, hasRequest: false, isWorking: false }]);
+  assert.deepEqual(state.threads, [{ id: 't', title: 'T', folder: 'work', updatedAt: '1', isPinned: false, hasRequest: false, isWorking: false }]);
 });
 
 test('folders match however their path is written', () => {
@@ -54,4 +54,37 @@ test('pinned threads come first, then the rest newest first', () => {
   shell.apply({ kind: 'snapshot', snapshot: { threads: [make('old', '1', null), make('new', '3', null), make('pin', '2', 'x')], projects: [project] } });
   const state = pageState({ screen: { name: 'chat' }, project, shell, thread: new ThreadState(), models: [], pending: [] });
   assert.deepEqual(state.threads.map((t) => [t.id, t.isPinned]), [['pin', true], ['new', false], ['old', false]]);
+});
+
+const { folderName } = require('../out/chatState');
+
+test('folders are called by the last part of their path', () => {
+  assert.equal(folderName('C:\\Dev\\plugins\\T3\\'), 'T3');
+  assert.equal(folderName('/home/me/app'), 'app');
+  assert.equal(folderName(undefined), 'Unknown folder');
+  assert.equal(folderName('/'), 'Unknown folder');
+});
+
+test('threads of other folders are sent apart, with their folder, and can be the open one', () => {
+  const shell = new ShellState();
+  const make = (id, projectId, updatedAt) => ({ ...listed, id, projectId, title: id, updatedAt });
+  shell.apply({
+    kind: 'snapshot',
+    snapshot: {
+      threads: [make('here', 'p', '1'), make('away1', 'q', '3'), make('away2', 'q', '2'), make('lost', 'gone', '4')],
+      projects: [project, { id: 'q', workspaceRoot: 'C:\\Dev\\other' }],
+    },
+  });
+  const state = pageState({ screen: { name: 'chat' }, project, shell, thread: new ThreadState(), models: [], pending: [], threadId: 'away1' });
+  assert.deepEqual(state.threads.map((t) => t.id), ['here']);
+  assert.deepEqual(state.elsewhere.map((t) => [t.id, t.folder]), [['lost', 'Unknown folder'], ['away1', 'other'], ['away2', 'other']]);
+});
+
+test('only the newest threads of other folders are sent', () => {
+  const shell = new ShellState();
+  const many = Array.from({ length: 150 }, (_, i) => ({ ...listed, id: `t${i}`, projectId: 'q', updatedAt: String(1000 + i) }));
+  shell.apply({ kind: 'snapshot', snapshot: { threads: many, projects: [project, { id: 'q', workspaceRoot: '/other' }] } });
+  const state = pageState({ screen: { name: 'chat' }, project, shell, thread: new ThreadState(), models: [], pending: [] });
+  assert.equal(state.elsewhere.length, 100);
+  assert.equal(state.elsewhere[0].id, 't149');
 });

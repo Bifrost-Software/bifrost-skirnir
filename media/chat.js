@@ -6,6 +6,9 @@
   const panel = byId('threadPanel');
   const search = byId('search');
   let threads = [];
+  /** Threads of other folders, listed when asked for. */
+  let elsewhere = [];
+  let isShowingAll = false;
   const log = byId('log');
   const composer = byId('composer');
   const input = byId('input');
@@ -516,19 +519,36 @@
   }
 
   function drawEntries() {
-    window.skirnirThreadList.draw(byId('entries'), threads, { query: search.value, openId: threadId, act });
+    window.skirnirThreadList.draw(byId('entries'), threads, {
+      query: search.value,
+      openId: threadId,
+      act,
+      elsewhere: isShowingAll ? elsewhere : [],
+    });
+  }
+
+  /** The switch to other folders' threads, with a mark when one of them waits for you. */
+  function drawScope() {
+    const scope = byId('scope');
+    if (!elsewhere.length) isShowingAll = false;
+    scope.hidden = !elsewhere.length;
+    const waiting = elsewhere.filter((t) => t.hasRequest).length;
+    scope.textContent = isShowingAll ? 'Show this folder only' : `Show other folders (${elsewhere.length})${waiting ? ' ● ' + waiting + ' waiting' : ''}`;
+    scope.setAttribute('aria-pressed', String(isShowingAll));
   }
 
   function drawHeader(state) {
     threads = state.threads;
-    const open = threads.find((t) => t.id === state.threadId);
+    elsewhere = state.elsewhere;
+    const open = [...threads, ...elsewhere].find((t) => t.id === state.threadId);
+    drawScope();
     byId('title').textContent = open ? open.title : 'New thread';
     const pin = byId('pin');
     pin.hidden = !open;
     pin.textContent = open?.isPinned ? '★' : '☆';
     pin.title = open?.isPinned ? 'Unpin this thread' : 'Pin this thread';
     // A thread that waits for you is flagged even while the list is closed.
-    byId('history').classList.toggle('needs', threads.some((t) => t.hasRequest));
+    byId('history').classList.toggle('needs', [...threads, ...elsewhere].some((t) => t.hasRequest));
     if (!panel.hidden) drawEntries();
   }
 
@@ -642,12 +662,17 @@
   }
 
   byId('history').addEventListener('click', () => setPanel(panel.hidden));
+  byId('scope').addEventListener('click', () => {
+    isShowingAll = !isShowingAll;
+    drawScope();
+    drawEntries();
+  });
   search.addEventListener('input', drawEntries);
   search.addEventListener('keydown', (event) => {
     if (event.key === 'Escape') setPanel(false);
   });
   byId('pin').addEventListener('click', () => {
-    const open = threads.find((t) => t.id === threadId);
+    const open = [...threads, ...elsewhere].find((t) => t.id === threadId);
     if (open) post(open.isPinned ? 'unpin' : 'pin', { threadId });
   });
   // On an open thread a choice is a change; for a new one it waits for the first message.

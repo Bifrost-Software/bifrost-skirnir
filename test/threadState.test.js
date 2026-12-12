@@ -100,3 +100,10 @@ test('the working count covers every project and leaves out archived and deleted
   });
   assert.equal(shell.workingCount(), 2);
 });
+
+test('the threads of every project are listed together, newest first, without archived ones', () => {
+  const shell = new ShellState();
+  const make = (id, projectId, updatedAt, more) => ({ ...thread(id, updatedAt, more), projectId });
+  shell.apply({ kind: 'snapshot', snapshot: { threads: [make('a', 'p', '1'), make('b', 'q', '3'), make('c', 'q', '2', { archivedAt: 'x' })], projects: [] } });
+  assert.deepEqual(shell.visibleThreads().map((t) => t.id), ['b', 'a']);
+});

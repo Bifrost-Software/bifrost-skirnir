@@ -359,3 +359,11 @@ header {
 .thread-row:focus-within .thread-actions {
   display: flex;
 }
+#scope {
+  align-self: flex-start;
+  margin-bottom: 4px;
+  color: var(--vscode-textLink-foreground);
+}
+.thread-heading.folder {
+  text-transform: none;
+}
