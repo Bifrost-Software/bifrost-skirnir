@@ -43,3 +43,21 @@ test('only the very server we noted starting is ours', () => {
   assert.equal(isRemembered(running, undefined), false);
   assert.equal(isRemembered(undefined, { pid: 42, startedAt: valid.startedAt }), false);
 });
+
+const { readServerVersion } = require('../out/runtime');
+
+test('the version of the running server is read from its record', () => {
+  for (const [content, expected] of [
+    [JSON.stringify({ ...valid, serverVersion: '0.1.15' }), '0.1.15'],
+    [JSON.stringify(valid), undefined],
+    ['{nope', undefined],
+    [undefined, undefined],
+  ]) {
+    const home = homeWith(content);
+    try {
+      assert.equal(readServerVersion(home), expected);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  }
+});

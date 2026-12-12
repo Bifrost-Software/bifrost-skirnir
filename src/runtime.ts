@@ -32,3 +32,12 @@ export function isRemembered(running: RuntimeInfo | undefined, remembered: unkno
   const known = record(remembered);
   return Boolean(running && known.pid === running.pid && known.startedAt === running.startedAt);
 }
+
+/** The version of the running server, as T3 wrote it down. Nothing when no local server says. */
+export function readServerVersion(home: string = process.env.T3CODE_HOME?.trim() || join(homedir(), '.t3')): string | undefined {
+  try {
+    return textOf(record(parseJson(readFileSync(join(home, 'userdata', 'server-runtime.json'), 'utf8'))).serverVersion);
+  } catch {
+    return undefined;
+  }
+}
