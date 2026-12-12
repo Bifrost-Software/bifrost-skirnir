@@ -128,6 +128,11 @@ async function checkManagement(connection, shell, project, other) {
   await seen('the unpin', (t) => t && !t.pinnedAt);
   await connection.command({ type: 'thread.metadata.update', threadId, title: 'Renamed' });
   await seen('the new title', (t) => t?.title === 'Renamed');
+  // Plan and Build, which the chat's mode switch changes.
+  for (const mode of ['plan', 'default']) {
+    await connection.command({ type: 'thread.interaction-mode.set', threadId, interactionMode: mode });
+    await seen(`the ${mode} mode`, (t) => t?.interactionMode === mode);
+  }
   await connection.command({ type: 'thread.archive', threadId });
   await seen('the archive', (t) => !t || t.archivedAt);
   assert.equal(shell.threadsOf(project.id).some((t) => t.id === threadId), false, 'an archived thread is still listed');

@@ -27,7 +27,7 @@ Start a thread, watch it being written, and decide what the agent may do: approv
 - Choose how much of the agent's activity to show, from the drop-down in the header: everything, without successful commands and tool calls, without any, or **Zen** (only your messages and each turn's last reply). Approvals, questions and failures always show.
 - Answer approval requests: **Approve**, **Allow this session**, **Deny**, or the choices T3 offers for that request.
 - Answer the agent's questions: pick one or several options, or type your own.
-- Change the model, its settings (such as reasoning effort or fast mode) and the access for the next turn.
+- Choose **Build** or **Plan** (for agents that have a Plan mode), and change the model, its settings (such as reasoning effort or fast mode) and the access for the next turn.
 - Attach files (**＋ File**), quote the selected code (**＋ Selection**), or paste or drop an image.
 
 While the tab is hidden, a count on it and a notification tell you when a thread, in this folder or another, is waiting for you.

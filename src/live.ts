@@ -265,6 +265,8 @@ export interface Model extends ModelSelection {
   readonly name: string;
   readonly provider: string;
   readonly isDefault: boolean;
+  /** Whether the agent has a Plan mode: T3 only shows its Plan/Build switch then. */
+  readonly canPlan: boolean;
   readonly settings: readonly OptionDescriptor[];
 }
 
@@ -309,6 +311,12 @@ export const ACCESS = [
   { value: 'full-access', label: 'Full access' },
 ];
 
+/** How an agent works on a thread: Build does the work, Plan only proposes a plan to approve first. */
+export const MODES = [
+  { value: 'default', label: 'Build' },
+  { value: 'plan', label: 'Plan' },
+];
+
 /** The models of the agents T3 can use right now, from `server.getConfig`. */
 export function modelsFrom(config: unknown): Model[] {
   const { providers, modelCapabilityProfiles } = record(config);
@@ -337,6 +345,7 @@ function providerModels(provider: Readonly<Record<string, unknown>>, profiles: R
         name: textOf(model.name) ?? slug,
         provider: textOf(provider.displayName) ?? instanceId,
         isDefault: Boolean(model.isDefault),
+        canPlan: provider.showInteractionModeToggle === true,
         settings: listOf(optionDescriptors ?? profiles[textOf(optionProfileId) ?? ''], isOptionDescriptor),
       },
     ];
@@ -359,6 +368,8 @@ function isOptionDescriptor(value: unknown): value is OptionDescriptor {
 export interface ShellThread {
   readonly modelSelection?: ModelSelection;
   readonly runtimeMode?: string;
+  /** 'default' (Build) or 'plan'. */
+  readonly interactionMode?: string;
   readonly id: string;
   readonly projectId: string;
   readonly title: string;

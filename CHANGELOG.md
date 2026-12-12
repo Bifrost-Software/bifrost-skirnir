@@ -2,6 +2,11 @@
 
 All notable changes to Skírnir.
 
+## 0.14.0 — 2026-12-12
+
+- **Build** or **Plan**: a new list next to the model and access lists chooses whether the agent does the work or only proposes a plan to approve first. It is offered for agents that have a Plan mode, on a new thread and on an open one when the agent is idle, and a new thread starts in the mode you used last.
+- The daily T3 check also covers switching the mode.
+
 ## 0.13.0 — 2026-12-12
 
 - In a workspace with several folders, the chat tab, the Threads view, new threads and the server now follow the folder of the file you are editing, instead of always the first folder. Looking at something that is in no folder (a terminal, settings) keeps the last one. The thread list names the folder it calls "this folder".
