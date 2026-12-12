@@ -217,6 +217,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         thread: this.session.thread,
         threadId: this.session.threadId,
         models: this.session.models,
+        tools: this.session.tools,
         savedChoice: this.context.workspaceState.get<Choice>(CHOICE_KEY),
         pending: this.attachments.list,
       });

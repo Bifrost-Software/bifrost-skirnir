@@ -2,7 +2,7 @@
 import * as vscode from 'vscode';
 import { ChatSession } from './chatSession';
 import { toError } from './guards';
-import { exchangePairing, LiveConnection, modelsFrom, SCOPES, ShellState } from './live';
+import { exchangePairing, LiveConnection, modelsFrom, SCOPES, ShellState, toolsFrom } from './live';
 import { parseToken, SignInRequired, Token } from './mcp';
 import { T3Server } from './server';
 import { serverKey } from './t3env';
@@ -172,6 +172,7 @@ export class ChatConnection implements vscode.Disposable {
     connection.call('server.getConfig', {}).then(
       (config) => {
         this.session.models = modelsFrom(config);
+        this.session.tools = toolsFrom(config);
         this.session.draw();
       },
       // Reading and replying still work; only starting a thread needs the models.

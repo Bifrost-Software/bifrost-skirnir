@@ -18,6 +18,30 @@ const HEADER = `<header id="bar" hidden>
   <div id="entries"></div>
 </section>`;
 
+/** The message box with what goes with a message, and the buttons that send it. */
+const COMPOSER = `<footer id="composer" hidden>
+  <div id="working" hidden>Working…</div>
+  <div id="chips" hidden></div>
+  <div id="suggest" role="listbox" aria-label="Commands and skills" hidden></div>
+  <textarea id="input" rows="3"></textarea>
+  <div id="picker" class="row" hidden>
+    <select id="model" aria-label="Model"></select>
+    <select id="mode" aria-label="Mode" title="Build does the work; Plan only proposes a plan first" hidden></select>
+    <select id="access" aria-label="Access" title="What the agent may do without asking"></select>
+  </div>
+  <div id="options" class="row" hidden></div>
+  <div class="row">
+    <button id="addFile" class="quiet" title="Attach files">＋ File</button>
+    <button id="addSelection" class="quiet" title="Attach the code selected in the editor">＋ Selection</button>
+    <button id="stop" class="quiet" hidden>Stop</button>
+    <button id="steer" class="quiet" hidden title="Add this to the turn that is running now, instead of after it (Ctrl+Enter)">Steer</button>
+    <button id="send">Send</button>
+  </div>
+</footer>`;
+
+/** The page's scripts, in the order they load: chat.js uses what the others add. */
+const SCRIPTS = ['markdown.js', 'threadList.js', 'activity.js', 'complete.js', 'chat.js'];
+
 export function chatPage(webview: vscode.Webview, media: vscode.Uri): string {
   const nonce = randomBytes(16).toString('base64');
   const file = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(media, name)).toString();
@@ -34,28 +58,8 @@ export function chatPage(webview: vscode.Webview, media: vscode.Uri): string {
 ${HEADER}
 <main id="log" aria-live="polite"></main>
 <p id="problem" role="alert" hidden></p>
-<footer id="composer" hidden>
-  <div id="working" hidden>Working…</div>
-  <div id="chips" hidden></div>
-  <textarea id="input" rows="3"></textarea>
-  <div id="picker" class="row" hidden>
-    <select id="model" aria-label="Model"></select>
-    <select id="mode" aria-label="Mode" title="Build does the work; Plan only proposes a plan first" hidden></select>
-    <select id="access" aria-label="Access" title="What the agent may do without asking"></select>
-  </div>
-  <div id="options" class="row" hidden></div>
-  <div class="row">
-    <button id="addFile" class="quiet" title="Attach files">＋ File</button>
-    <button id="addSelection" class="quiet" title="Attach the code selected in the editor">＋ Selection</button>
-    <button id="stop" class="quiet" hidden>Stop</button>
-    <button id="steer" class="quiet" hidden title="Add this to the turn that is running now, instead of after it (Ctrl+Enter)">Steer</button>
-    <button id="send">Send</button>
-  </div>
-</footer>
-<script nonce="${nonce}" src="${file('markdown.js')}"></script>
-<script nonce="${nonce}" src="${file('threadList.js')}"></script>
-<script nonce="${nonce}" src="${file('activity.js')}"></script>
-<script nonce="${nonce}" src="${file('chat.js')}"></script>
+${COMPOSER}
+${SCRIPTS.map((name) => `<script nonce="${nonce}" src="${file(name)}"></script>`).join('\n')}
 </body>
 </html>`;
 }

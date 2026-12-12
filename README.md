@@ -28,6 +28,7 @@ Start a thread, watch it being written, and decide what the agent may do: approv
 - Answer approval requests: **Approve**, **Allow this session**, **Deny**, or the choices T3 offers for that request.
 - Answer the agent's questions: pick one or several options, or type your own.
 - Choose **Build** or **Plan** (for agents that have a Plan mode), and change the model, its settings (such as reasoning effort or fast mode) and the access for the next turn.
+- Type `/` at the start of a message for the agent's commands (such as `/compact`), or `$` for its skills; what is offered follows the model chosen.
 - Attach files (**＋ File**), quote the selected code (**＋ Selection**), or paste or drop an image.
 
 While the tab is hidden, a count on it and a notification tell you when a thread, in this folder or another, is waiting for you.

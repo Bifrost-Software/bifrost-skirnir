@@ -370,3 +370,37 @@ header {
   flex: none;
   max-width: 9em;
 }
+#suggest {
+  display: flex;
+  flex-direction: column;
+  max-height: 14em;
+  overflow-y: auto;
+  border: 1px solid var(--vscode-editorSuggestWidget-border, var(--vscode-panel-border, transparent));
+  background: var(--vscode-editorSuggestWidget-background, var(--vscode-editor-background));
+  border-radius: 6px;
+}
+.suggestion {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-start;
+  text-align: left;
+  border-radius: 0;
+  background: transparent;
+  color: var(--vscode-editorSuggestWidget-foreground, var(--vscode-foreground));
+}
+.suggestion.selected {
+  background: var(--vscode-editorSuggestWidget-selectedBackground, var(--vscode-list-activeSelectionBackground));
+  color: var(--vscode-editorSuggestWidget-selectedForeground, var(--vscode-list-activeSelectionForeground));
+}
+.suggestion-name {
+  flex: none;
+  font-family: var(--vscode-editor-font-family, monospace);
+}
+.suggestion-detail {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.75;
+}

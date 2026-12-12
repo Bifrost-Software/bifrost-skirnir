@@ -2,7 +2,7 @@
 import * as vscode from 'vscode';
 import { Screen } from './chatState';
 import { currentFolder } from './folder';
-import { LiveConnection, Model, ShellProject, ShellState, ShellThread, ThreadState } from './live';
+import { LiveConnection, Model, ProviderTools, ShellProject, ShellState, ShellThread, ThreadState } from './live';
 import { samePath } from './t3env';
 
 export class ChatSession {
@@ -11,6 +11,7 @@ export class ChatSession {
   thread = new ThreadState();
   threadId?: string;
   models: readonly Model[] = [];
+  tools: Readonly<Record<string, ProviderTools>> = {};
   screen: Screen = { name: 'connecting' };
   /** A thread just started here, which the list may not show yet. */
   private launched?: string;
