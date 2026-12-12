@@ -380,8 +380,10 @@
       // The chat uses an undocumented part of T3. T3's own page doesn't depend on it.
       const fallback = button("Open T3's Page", () => post('openInT3'));
       fallback.className = 'quiet';
+      const report = button('Report a Problem', () => post('reportProblem'));
+      report.className = 'quiet';
       const node = notice(screen.message, 'Try Again', 'retry');
-      node.append(' ', fallback);
+      node.append(' ', fallback, ' ', report);
       return node;
     },
   };

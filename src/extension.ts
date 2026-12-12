@@ -3,6 +3,7 @@ import { T3Server } from './server';
 import { openT3 } from './browser';
 import { ChatView } from './chat';
 import { handOver } from './handOver';
+import { reportProblem } from './reportProblem';
 import { Thread, ThreadsView } from './threads';
 
 let server: T3Server | undefined;
@@ -106,6 +107,7 @@ function serverCommands(
     registerCommand('skirnir.restartServer', withErrors(() => t3.restart())),
     registerCommand('skirnir.openInBrowser', withErrors(() => openT3(context, t3, { isExternal: true }))),
     registerCommand('skirnir.showOutput', () => output.show()),
+    registerCommand('skirnir.reportProblem', withErrors(() => reportProblem(context))),
   ];
 }
 

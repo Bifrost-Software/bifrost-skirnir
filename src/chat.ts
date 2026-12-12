@@ -132,6 +132,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       case 'start':
         await this.server.start();
         return this.connection.open();
+      case 'reportProblem':
+        return vscode.commands.executeCommand('skirnir.reportProblem');
       case 'retry':
         this.connection.disconnect();
         return this.connection.open();

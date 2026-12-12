@@ -61,7 +61,7 @@ The chat tab uses the same interface as T3's own app. T3 doesn't document it, so
 
 ## Feedback
 
-- A bug: [open a bug report](https://github.com/Bifrost-Software/bifrost-skirnir/issues/new/choose). It asks for the Skírnir and T3 versions, your editor and what happened.
+- A bug: run **Skírnir: Report a Problem**, or [open a bug report](https://github.com/Bifrost-Software/bifrost-skirnir/issues/new/choose). It asks for the Skírnir and T3 versions, your editor and what happened; the command fills the versions in for you.
 - An idea: open a feature request from the same page. Saying what you are trying to do helps more than naming a solution.
 - A security problem: [report it privately](https://github.com/Bifrost-Software/bifrost-skirnir/security/advisories/new), as described in [SECURITY.md](SECURITY.md).
 

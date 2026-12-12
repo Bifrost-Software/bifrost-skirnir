@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.12.0 — 2026-12-12
+
+- **Skírnir: Report a Problem** opens a new bug report on GitHub with the Skírnir, T3, editor and system versions already filled in, and nothing else: no paths, links or tokens. It is also a button when the chat can't reach T3.
+
 ## 0.11.0 — 2026-12-12
 
 - A drop-down in the chat header chooses how much of the agent's activity shows: **Show all activity**, **Hide successful calls**, **Hide all calls**, or **Zen**, which also hides the agent's thinking and all but the last reply of each turn. Approvals, questions, notices and failed calls always show. The choice is kept while the tab is open, and nothing is deleted: choose **Show all** to see it again.
