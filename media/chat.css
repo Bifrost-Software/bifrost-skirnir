@@ -404,3 +404,18 @@ header {
   white-space: nowrap;
   opacity: 0.75;
 }
+
+/* A changed file: reads as a line of text, opens the diff when clicked. */
+button.linklike {
+  display: block;
+  padding: 0;
+  text-align: left;
+  background: none;
+  color: var(--vscode-textLink-foreground);
+  cursor: pointer;
+}
+
+button.linklike:hover {
+  text-decoration: underline;
+  background: none;
+}

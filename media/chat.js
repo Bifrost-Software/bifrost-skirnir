@@ -295,6 +295,14 @@
     return fold(summary, [...others, ...names].join('\n'), '');
   }
 
+  /** A changed file; a click shows what changed in VS Code's own diff view. */
+  function changedFile(item) {
+    const line = el('button', 'muted linklike', `Changed ${item.fileName} +${item.additions ?? 0} −${item.deletions ?? 0}`);
+    line.title = 'Show the changes';
+    line.addEventListener('click', () => post('openDiff', { itemId: item.id }));
+    return line;
+  }
+
   function draw(item) {
     switch (item.type) {
       case 'user_message':
@@ -306,7 +314,7 @@
       case 'command_execution':
         return commandRun(item);
       case 'file_change':
-        return el('div', 'muted', `Changed ${item.fileName} +${item.additions ?? 0} −${item.deletions ?? 0}`);
+        return changedFile(item);
       case 'dynamic_tool':
         return toolCall(item);
       case 'proposed_plan':

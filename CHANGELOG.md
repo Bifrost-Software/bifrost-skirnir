@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.18.0 — 2026-12-12
+
+- A line like “Changed src/a.ts +3 −1” in a thread can be clicked to see what the agent changed in VS Code's own diff editor. It uses the diff, or the text before and after, that T3 sends with the change; if T3 sent neither, a message says so. Only the changed parts are shown, not the whole file.
+
 ## 0.17.0 — 2026-12-12
 
 - A long thread shows its newest 200 items, as before, and now says how many earlier ones are not shown, with **Show more** for another 200 and **Open in T3**. The page keeps your place when earlier items appear above it. Going to another thread starts at 200 again.
