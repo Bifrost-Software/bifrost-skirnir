@@ -1,11 +1,12 @@
 import * as vscode from 'vscode';
 import { exec, ChildProcess } from 'child_process';
-import { readFileSync } from 'fs';
-import { homedir } from 'os';
-import { join } from 'path';
 import { parseJson, record, text as textOf, toError } from './guards';
 import { ANSI_RE, launchServer, LaunchHost, PAIRING_RE } from './launch';
-import { childEnv, killTree, quote, t3Command, workspaceFolder } from './t3cli';
+import { isRemembered, readRuntime } from './runtime';
+import { childEnv, killPid, killTree, quote, t3Command, workspaceFolder } from './t3cli';
+
+/** Where we note which server we started, so a later window can tell it is ours. */
+const STARTED_KEY = 'startedServer';
 
 export type ServerState = 'stopped' | 'starting' | 'running' | 'external' | 'error';
 
@@ -39,7 +40,10 @@ export class T3Server implements vscode.Disposable {
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChange = this.changed.event;
 
-  constructor(private readonly output: vscode.OutputChannel) {}
+  constructor(
+    private readonly output: vscode.OutputChannel,
+    private readonly memory: vscode.Memento
+  ) {}
 
   get state(): ServerState {
     return this.current.status;
@@ -196,10 +200,32 @@ export class T3Server implements vscode.Disposable {
     }
   }
 
+  /**
+   * Stops a server this extension started in an earlier window and left running, and only that one:
+   * T3 names the server's process, and it is ended only if we noted starting that very one.
+   */
+  async stopRemembered(): Promise<boolean> {
+    const running = readRuntime();
+    if (!running || !isRemembered(running, this.memory.get(STARTED_KEY))) {
+      return false;
+    }
+    this.output.appendLine('[skirnir] Stopping the T3 server this extension started earlier…');
+    killPid(running.pid);
+    await this.memory.update(STARTED_KEY, undefined);
+    this.setState({ status: 'stopped' });
+    return true;
+  }
+
+  private rememberStarted(): void {
+    const running = readRuntime();
+    void this.memory.update(STARTED_KEY, running && { pid: running.pid, startedAt: running.startedAt });
+  }
+
   async stop(): Promise<void> {
     const proc = this.proc;
     this.proc = undefined;
     this.pairing = undefined;
+    void this.memory.update(STARTED_KEY, undefined);
     if (!proc || proc.pid === undefined) {
       this.setState({ status: 'stopped' });
       return;
@@ -300,6 +326,10 @@ export class T3Server implements vscode.Disposable {
           this.rememberPairing(pairingUrl);
         }
         this.output.appendLine(`\n[skirnir] T3 is ready at ${address}.`);
+        // Only a server we hold the process of: a background service was started by someone else.
+        if (status === 'running' && this.proc) {
+          this.rememberStarted();
+        }
         this.setState({ status, url: address });
         return this.addWorkspaceProject();
       },
@@ -332,13 +362,11 @@ function credentialFrom(stdout: string): string | undefined {
  * killed, so also ask the address whether a T3 server answers.
  */
 async function findRunningServer(): Promise<string | undefined> {
-  const home = process.env.T3CODE_HOME?.trim() || join(homedir(), '.t3');
+  const origin = readRuntime()?.origin;
+  if (!origin) {
+    return undefined;
+  }
   try {
-    const runtime = readFileSync(join(home, 'userdata', 'server-runtime.json'), 'utf8');
-    const origin = textOf(record(parseJson(runtime)).origin);
-    if (!origin) {
-      return undefined;
-    }
     const response = await fetch(new URL('/.well-known/t3/environment', origin), { signal: AbortSignal.timeout(3000) });
     return response.ok ? origin : undefined;
   } catch {

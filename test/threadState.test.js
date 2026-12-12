@@ -81,3 +81,22 @@ test('a second snapshot with only project details keeps the threads', () => {
   shell.apply({ kind: 'thread.removed', threadId: 'a' });
   assert.deepEqual(shell.threadsOf('p'), []);
 });
+
+test('the working count covers every project and leaves out archived and deleted threads', () => {
+  const shell = new ShellState();
+  const make = (id, projectId, more) => ({ ...thread(id, '1', more), projectId });
+  shell.apply({
+    kind: 'snapshot',
+    snapshot: {
+      threads: [
+        make('a', 'p', { activeRunId: 'r' }),
+        make('b', 'other', { activeRunId: 'r' }),
+        make('c', 'p', { activeRunId: null }),
+        make('d', 'p', { activeRunId: 'r', archivedAt: 'x' }),
+        make('e', 'p', { activeRunId: 'r', deletedAt: 'x' }),
+      ],
+      projects: [],
+    },
+  });
+  assert.equal(shell.workingCount(), 2);
+});

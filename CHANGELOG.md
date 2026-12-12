@@ -2,6 +2,13 @@
 
 All notable changes to Skírnir.
 
+## 0.7.0 — 2026-12-12
+
+- Free T3 for the desktop app from Skírnir itself: **⏏** in the chat tab, a button in the Threads view, or **Skírnir: Stop Server**. No restart of VS Code is needed.
+- If agents are still working, Skírnir says how many and asks first, because stopping T3 ends their runs.
+- A server Skírnir started and left running (`skirnir.keepServerRunning`) can now be stopped from a later window. A server it didn't start is still left alone, and the message says what to do.
+- Afterwards Skírnir connects to the desktop app by itself, and starts no server unasked.
+
 ## 0.6.1 — 2026-12-12
 
 - New icon: the Skírnir emblem.

@@ -71,6 +71,15 @@ export function killTree(proc: ChildProcess): Promise<void> {
   });
 }
 
+/** Ends a server we didn't start in this window, with what it started. Only for one we remember starting. */
+export function killPid(pid: number): void {
+  if (process.platform === 'win32') {
+    execFile('taskkill', ['/pid', String(pid), '/T', '/F'], () => undefined);
+  } else {
+    process.kill(pid, 'SIGTERM');
+  }
+}
+
 function signalTree(pid: number): void {
   if (process.platform === 'win32') {
     // shell:true on Windows means cmd.exe -> npx -> node -> t3.exe; /T kills the whole tree.

@@ -2,7 +2,7 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: a chat tab and your threads, and T3's own page in VS Code's browser.",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "publisher": "bifrost-software",
   "repository": {
     "type": "git",
@@ -67,8 +67,9 @@
       },
       {
         "command": "skirnir.stopServer",
-        "title": "Stop Server",
-        "category": "Skírnir"
+        "title": "Stop Server (Free T3 for the Desktop App)",
+        "category": "Skírnir",
+        "icon": "$(debug-disconnect)"
       },
       {
         "command": "skirnir.restartServer",
@@ -277,6 +278,11 @@
           "command": "skirnir.openPanel",
           "when": "view == skirnir.threads",
           "group": "navigation@3"
+        },
+        {
+          "command": "skirnir.stopServer",
+          "when": "view == skirnir.threads",
+          "group": "navigation@4"
         },
         {
           "command": "skirnir.signOut",

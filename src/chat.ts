@@ -80,6 +80,11 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     await vscode.commands.executeCommand('skirnir.chat.focus');
   }
 
+  /** How many agents are working in T3, as far as the thread list shows. */
+  workingCount(): number {
+    return this.session.connection ? this.session.shell.workingCount() : 0;
+  }
+
   /** Removes the stored sign-in. The access itself is revoked in T3's settings. */
   forget(): Promise<void> {
     return this.connection.forget();
@@ -132,6 +137,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         return this.connection.open();
       case 'connect':
         return this.connection.signIn();
+      case 'handOver':
+        return vscode.commands.executeCommand('skirnir.stopServer');
       case 'addProject':
         return this.server.addWorkspaceProject();
       case 'select':
