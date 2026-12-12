@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.6.1 — 2026-12-12
+
+- New icon: the Skírnir emblem.
+
 ## 0.6.0 — 2026-12-12
 
 - The chat tab's header shows the open thread's title, with a list of this folder's threads: pinned ones first, then newest first, each with how long ago it was active, and a search box.
