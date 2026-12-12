@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.11.0 — 2026-12-12
+
+- A drop-down in the chat header chooses how much of the agent's activity shows: **Show all activity**, **Hide successful calls**, **Hide all calls**, or **Zen**, which also hides the agent's thinking and all but the last reply of each turn. Approvals, questions, notices and failed calls always show. The choice is kept while the tab is open, and nothing is deleted: choose **Show all** to see it again.
+
 ## 0.10.0 — 2026-12-12
 
 - While the agent works, **Steer** (or Ctrl+Enter, Cmd+Enter on a Mac) adds your message to the turn that is running. **Queue** (Enter) still holds it for after the turn. T3 may queue a steered message anyway when the agent can't take it mid-turn.

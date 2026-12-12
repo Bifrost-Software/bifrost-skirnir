@@ -366,3 +366,7 @@ header {
 .thread-heading.folder {
   text-transform: none;
 }
+#activity {
+  flex: none;
+  max-width: 9em;
+}

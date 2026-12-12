@@ -9,6 +9,9 @@
   /** Threads of other folders, listed when asked for. */
   let elsewhere = [];
   let projects = [];
+  let activity = String(vscode.getState()?.activity ?? 'all');
+  // The last list drawn, to draw again when the choice of activity changes.
+  let lastItems = { items: [], hasEarlier: false };
   // Which folders the list shows survives the page being hidden and shown again.
   let scope = String(vscode.getState()?.scope ?? '');
   const log = byId('log');
@@ -330,7 +333,9 @@
     return grouped;
   }
 
-  function drawItems(items, hasEarlier) {
+  function drawItems(all, hasEarlier) {
+    lastItems = { items: all, hasEarlier };
+    const items = window.skirnirActivity.visible(all, activity);
     const isAtBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
     const nodes = [];
     if (hasEarlier) nodes.push(el('div', 'muted', 'Older messages: open the thread in T3.'));
@@ -669,6 +674,14 @@
     post('addUris', { uris });
   }
 
+  const activityChoice = byId('activity');
+  activityChoice.replaceChildren(...window.skirnirActivity.MODES.map((m) => new Option(m.label, m.value)));
+  activityChoice.value = window.skirnirActivity.MODES.some((m) => m.value === activity) ? activity : 'all';
+  activityChoice.addEventListener('change', () => {
+    activity = activityChoice.value;
+    vscode.setState({ ...vscode.getState(), activity });
+    drawItems(lastItems.items, lastItems.hasEarlier);
+  });
   byId('history').addEventListener('click', () => setPanel(panel.hidden));
   byId('scope').addEventListener('change', (event) => {
     scope = event.target.value;

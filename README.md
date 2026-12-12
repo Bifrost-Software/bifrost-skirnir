@@ -24,6 +24,7 @@ Start a thread, watch it being written, and decide what the agent may do: approv
 - Start a thread, choosing its model and access. Access is **Supervised** unless you change it.
 - Switch threads from the header: its title, **☰** for this folder's threads (pinned first, newest first, with a search box), **☆** to pin, **＋** for a new one. In the list you can also rename and archive a thread. A drop-down above the list picks **This folder**, **All projects**, or a single other folder, with how many of its threads wait for you: open one, reply, answer its questions. Your choice is kept while the tab is open. A thread waiting for you is marked, in any folder.
 - Read a thread as it is written, reply, or stop a run. A reply sent while the agent works is queued (**Queue**); **Steer** (or Ctrl+Enter) adds it to the turn that is running instead.
+- Choose how much of the agent's activity to show, from the drop-down in the header: everything, without successful commands and tool calls, without any, or **Zen** (only your messages and each turn's last reply). Approvals, questions and failures always show.
 - Answer approval requests: **Approve**, **Allow this session**, **Deny**, or the choices T3 offers for that request.
 - Answer the agent's questions: pick one or several options, or type your own.
 - Change the model, its settings (such as reasoning effort or fast mode) and the access for the next turn.
