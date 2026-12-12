@@ -72,10 +72,12 @@ The chat was last tested with T3 **0.1.15**.
 
 | | Tested | Not tested yet |
 |---|---|---|
-| System | Windows 11 | macOS, Linux |
+| System | Windows 11, by hand | macOS, Linux, by hand (see below) |
 | Where VS Code runs the code | Local folders | Remote SSH, WSL, Dev Containers |
 | Agents | Claude Code, Codex | Cursor, OpenCode, Grok Build, ACP agents |
 | Editor | VS Code 1.150 (1.106 or newer is required) | Older releases, Cursor, VSCodium and other forks |
+
+On macOS and Linux nobody has used Skírnir by hand yet. What does run there, on every change: the build, the lint, the unit tests, the extension started inside a real VS Code (its commands, views and the folder it follows), and ending a server the way Skírnir does, with what it started. The check against T3's own interface runs daily on Linux. Not covered there: the integrated browser command, T3's installer paths (`~/.local/bin/t3`) and a real agent session. If you try it, [tell us what you find](https://github.com/Bifrost-Software/bifrost-skirnir/issues/new/choose).
 
 "Not tested" means just that: it may well work. Virtual workspaces and untrusted workspaces are not supported.
 
