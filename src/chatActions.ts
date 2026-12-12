@@ -5,6 +5,7 @@ import { Attachments } from './attachments';
 import { openT3 } from './browser';
 import { ChatSession } from './chatSession';
 import { CHOICE_KEY, modelKey, selectionFor } from './choices';
+import { dispatchModeFor } from './dispatch';
 import { record } from './guards';
 import { ACCESS, Item, LiveConnection, ModelSelection, withPromptOptions } from './live';
 import { answersFor, approvalChoices, PageMessage } from './pageData';
@@ -80,7 +81,7 @@ export class ChatActions {
       messageId: randomUUID(),
       text,
       attachments,
-      dispatchMode: { type: thread.activeRunId ? 'queue_after_active' : 'start_immediately' },
+      dispatchMode: dispatchModeFor(thread.activeRunId, message.delivery),
     });
     sent();
     this.session.draw();
