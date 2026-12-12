@@ -2,6 +2,8 @@
 // What is offered comes from T3, so it is only ever added as text.
 (function () {
   const LIMIT = 8;
+  // At most this many of the offer are threads, so files stay in it.
+  const THREADS = 4;
   const NAME = '[\\w:.-]*';
 
   /**
@@ -36,14 +38,20 @@
    * @param {number} caret Where the cursor is.
    * @param {{ commands?: { name: string, description?: string, hint?: string }[], skills?: { name: string, label?: string, description?: string }[] }} [tools]
    * @param {{ query: string, files: string[] }} [found] Files the extension found for a query after "@".
+   * @param {{ id: string, title: string }[]} [threads] Threads that can be mentioned.
    * @returns {{ from: number, items: { insert: string, label: string, detail: string }[] } | null}
    */
-  function suggest(text, caret, tools = {}, found) {
+  function suggest(text, caret, tools = {}, found, threads = []) {
     const before = text.slice(0, caret);
     const mention = FILE.exec(before);
     if (mention) {
       const files = found && found.query === mention[1] ? found.files : [];
-      const items = files.map((path) => ({ insert: `@${path} `, label: path.slice(path.lastIndexOf('/') + 1), detail: path }));
+      const wanted = mention[1].toLowerCase();
+      const chats = !wanted ? [] : threads.filter((t) => t.title.toLowerCase().includes(wanted)).slice(0, THREADS);
+      const items = [
+        ...chats.map((t) => ({ insert: `@${t.title} `, label: t.title, detail: 'thread', threadId: t.id })),
+        ...files.map((path) => ({ insert: `@${path} `, label: path.slice(path.lastIndexOf('/') + 1), detail: path })),
+      ].slice(0, LIMIT);
       return items.length ? { from: caret - mention[1].length - 1, items } : null;
     }
     const command = new RegExp(`^/(${NAME})$`).exec(before);

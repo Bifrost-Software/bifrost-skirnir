@@ -31,6 +31,9 @@
   // The files found for the last "@" typed, and what was last asked for.
   let foundFiles;
   let askedFiles;
+  // Threads picked with "@" for the message being written.
+  let mentions = [];
+  let threadsToMention = [];
   const options = byId('options');
   /** The latest picker state, for redrawing the settings when another model is chosen. */
   let choices;
@@ -533,7 +536,7 @@
     } else if (query === null) {
       askedFiles = undefined;
     }
-    const found = window.skirnirComplete.suggest(input.value, input.selectionStart, tools[agent], foundFiles);
+    const found = window.skirnirComplete.suggest(input.value, input.selectionStart, tools[agent], foundFiles, threadsToMention);
     if (!found) return closeSuggestions();
     suggestion = { ...found, selected: 0 };
     showSuggestions();
@@ -557,6 +560,8 @@
   }
 
   function chooseSuggestion(index) {
+    const { threadId } = suggestion.items[index];
+    if (threadId && !mentions.includes(threadId)) mentions.push(threadId);
     const done = window.skirnirComplete.apply(input.value, input.selectionStart, suggestion.from, suggestion.items[index].insert);
     input.value = done.text;
     input.setSelectionRange(done.caret, done.caret);
@@ -601,6 +606,9 @@
     const isChat = state.screen.name === 'chat';
     bar.hidden = !isChat;
     composer.hidden = !isChat;
+    threadsToMention = isChat
+      ? [...(state.threads ?? []), ...(state.elsewhere ?? [])].filter((t) => t.id !== state.threadId).map(({ id, title }) => ({ id, title }))
+      : [];
     const wasChatShown = isChatShown;
     isChatShown = isChat;
     if (!isChat) {
@@ -764,7 +772,7 @@
       if (isSending || (!input.value.trim() && !hasPending)) return;
       isSending = true;
       problem.hidden = true;
-      post('send', { text: input.value, model: model.value, access: access.value, mode: mode.value, where: where.value, options: settingValues(), delivery });
+      post('send', { text: input.value, model: model.value, access: access.value, mode: mode.value, where: where.value, mentions: mentions.map((threadId) => ({ threadId })), options: settingValues(), delivery });
     });
   }
 
@@ -895,6 +903,7 @@
       drawSuggestions();
     } else if (data.type === 'sent') {
       input.value = '';
+      mentions = [];
       closeSuggestions();
       isSending = false;
     } else if (data.type === 'problem') {

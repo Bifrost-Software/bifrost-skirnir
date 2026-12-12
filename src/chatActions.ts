@@ -7,6 +7,7 @@ import { ChatSession } from './chatSession';
 import { CHOICE_KEY, modelKey, selectionFor } from './choices';
 import { openChange } from './diffView';
 import { dispatchModeFor } from './dispatch';
+import { mentionRequests, ThreadRecord, withThreadMentions } from './mentions';
 import { strategyFor } from './where';
 import { snoozeChoices } from './snooze';
 import { currentFolder } from './folder';
@@ -134,7 +135,7 @@ export class ChatActions {
       return this.launch(connection, typed, message);
     }
     const selection = shell.threads.get(threadId)?.modelSelection;
-    const { text, attachments, sent } = await this.compose(connection, typed, selection);
+    const { text, attachments, sent, context } = await this.compose(connection, typed, selection, message.mentions);
     await connection.command({
       type: 'message.dispatch',
       createdBy: 'user',
@@ -142,6 +143,7 @@ export class ChatActions {
       threadId,
       messageId: randomUUID(),
       text,
+      ...(context ? { context } : {}),
       attachments,
       dispatchMode: dispatchModeFor(thread.activeRunId, message.delivery),
     });
@@ -309,16 +311,30 @@ export class ChatActions {
   }
 
   /** The message to send: the typed text with its quotes, and the files uploaded. */
-  private async compose(connection: LiveConnection, typed: string, selection?: ModelSelection) {
+  /** The message with its mentioned threads linked, and the context records T3 keeps for them. */
+  private async mention(typed: string, requested: unknown): Promise<{ text: string; context?: { version: 1; records: ThreadRecord[] } }> {
+    const requests = mentionRequests(requested);
+    if (!requests.length) {
+      return { text: typed };
+    }
+    const known = new Map(this.session.visible().map((t) => [t.id, t.title]));
+    const environment = await environmentId(this.server.url && new URL(this.server.url).origin);
+    const { text, records } = withThreadMentions(typed, requests, known, environment);
+    return { text, context: records.length ? { version: 1, records } : undefined };
+  }
+
+  private async compose(connection: LiveConnection, typed: string, selection?: ModelSelection, mentioned?: unknown) {
     const { quotes, attachments, sent } = await this.attachments.upload(connection);
+    const linked = await this.mention(typed, mentioned);
+    typed = linked.text;
     const model = selection && this.session.models.find((m) => modelKey(m) === modelKey(selection));
     const message = [typed, ...quotes].filter(Boolean).join('\n\n');
     const text = withPromptOptions(message, model?.settings ?? [], selection?.options);
-    return { text, attachments, sent };
+    return { text, attachments, sent, context: linked.context };
   }
 
   /** Starts a thread in the open folder with its first message. */
-  private async launch(connection: LiveConnection, typed: string, { model, access, options, mode, where }: PageMessage): Promise<void> {
+  private async launch(connection: LiveConnection, typed: string, { model, access, options, mode, where, mentions }: PageMessage): Promise<void> {
     const project = this.session.project();
     const chosen = this.session.models.find((m) => modelKey(m) === model);
     if (!project || !chosen || !ACCESS.some((a) => a.value === access)) {
@@ -329,7 +345,7 @@ export class ChatActions {
     const interactionMode = mode === 'plan' && chosen.canPlan ? 'plan' : 'default';
     await this.context.workspaceState.update(CHOICE_KEY, { ...modelSelection, access, mode });
     const first = typed.split('\n')[0] || this.attachments.firstLabel || 'New thread';
-    const { text, attachments, sent } = await this.compose(connection, typed, modelSelection);
+    const { text, attachments, sent, context } = await this.compose(connection, typed, modelSelection, mentions);
     const threadId = randomUUID();
     await connection.call('orchestration.launchThread', {
       commandId: randomUUID(),
@@ -341,7 +357,7 @@ export class ChatActions {
       runtimeMode: access,
       interactionMode,
       workspaceStrategy: strategyFor(where, this.session.branches?.names ?? []),
-      initialMessage: { messageId: randomUUID(), text, attachments },
+      initialMessage: { messageId: randomUUID(), text, ...(context ? { context } : {}), attachments },
     });
     sent();
     await this.handleSent();
