@@ -125,6 +125,34 @@ export class ChatActions {
     }
   }
 
+  /** Edits, removes or sends a queued message, or lets a held queue go on. The page names the run by itemId. */
+  async queue({ type, itemId }: PageMessage): Promise<void> {
+    const { threadId, thread, connection } = this.session;
+    const queued = thread.queue().find((q) => q.runId === itemId);
+    if (!threadId || !connection) {
+      throw new Error('Not connected to T3.');
+    }
+    if (type === 'queueResume') {
+      await connection.command({ type: 'queue.resume', threadId });
+      return;
+    }
+    if (!queued) {
+      throw new Error('That message has already been sent.');
+    }
+    const runId = queued.runId;
+    if (type === 'queueRemove') {
+      await connection.command({ type: 'queued-run.cancel', threadId, runId });
+    } else if (type === 'queueStart') {
+      await connection.command({ type: 'queued-run.start', threadId, runId });
+    } else {
+      const text = (await vscode.window.showInputBox({ title: 'Edit queued message', value: queued.text, ignoreFocusOut: true }))?.trim();
+      if (text && text !== queued.text) {
+        await connection.command({ type: 'queued-run.edit', threadId, runId, text });
+      }
+    }
+    this.output.appendLine(`[skirnir] Chat: ${type} in thread ${threadId}.`);
+  }
+
   /** Opens what an agent changed in a file as a diff. Asks T3 for the item when the stream left the change out. */
   async openDiff({ itemId }: PageMessage): Promise<void> {
     const { threadId, thread, connection } = this.session;

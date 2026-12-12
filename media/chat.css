@@ -419,3 +419,15 @@ button.linklike:hover {
   text-decoration: underline;
   background: none;
 }
+
+/* Messages waiting for the agent. */
+#queue { margin-bottom: 4px; }
+.queued { align-items: center; }
+.queued-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--vscode-descriptionForeground);
+}

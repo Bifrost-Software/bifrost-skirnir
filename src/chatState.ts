@@ -1,7 +1,7 @@
 // Builds what the chat page is sent to show. It only reads: nothing here changes the chat.
 // No VS Code imports, so it can be run and tested with plain Node.
 import { Choice, newThreadChoices, Picker, threadChoices } from './choices';
-import { Model, ProviderTools, ShellProject, ShellState, ShellThread, ThreadState } from './live';
+import { Model, ProviderTools, QueuedMessage, ShellProject, ShellState, ShellThread, ThreadState } from './live';
 import { itemForPage, PageItem } from './pageData';
 
 /** How many of a thread's newest items are shown, and how many more each request for earlier ones adds. */
@@ -107,6 +107,8 @@ export interface PageState {
   readonly isWorking?: boolean;
   /** How many items before the first one sent are held but not sent. */
   readonly earlier?: number;
+  /** Messages waiting for the agent. */
+  readonly queue?: readonly QueuedMessage[];
   readonly items?: readonly PageItem[];
 }
 
@@ -154,6 +156,7 @@ export function pageState(source: ChatSource): PageState {
     isLoading: Boolean(threadId) && !thread.isLoaded,
     isWorking: Boolean(threadId && thread.activeRunId),
     earlier: Math.max(0, items.length - shown),
+    queue: threadId ? thread.queue() : [],
     items: items
       .slice(-shown)
       .map((item) => itemForPage(item, Boolean(item.requestId && thread.isPending(item.requestId)))),

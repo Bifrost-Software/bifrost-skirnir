@@ -666,7 +666,33 @@
     if (!panel.hidden) drawEntries();
   }
 
+  /** Messages waiting for the agent, each with edit, send now and remove; a held queue can be resumed. */
+  function drawQueue(queue) {
+    const box = byId('queue');
+    box.hidden = !queue.length;
+    const held = queue.some((q) => q.isHeld);
+    const rows = queue.map((q) => {
+      const row = el('div', 'row queued');
+      row.append(el('span', 'queued-text', q.text || '(message)'));
+      row.append(button('✎', () => post('queueEdit', { itemId: q.runId }), 'quiet'));
+      row.append(button('▶', () => post('queueStart', { itemId: q.runId }), 'quiet'));
+      row.append(button('✕', () => post('queueRemove', { itemId: q.runId }), 'quiet'));
+      const [edit, start, remove] = [...row.querySelectorAll('button')];
+      edit.title = 'Edit this message';
+      start.title = 'Send it now, ahead of the others';
+      remove.title = 'Remove it from the queue';
+      return row;
+    });
+    if (held) {
+      const resume = button('Resume queue', () => post('queueResume', {}), 'quiet');
+      resume.title = 'The queue stopped when the run was stopped; send the queued messages now';
+      rows.unshift(resume);
+    }
+    box.replaceChildren(...rows);
+  }
+
   function drawComposer(state) {
+    drawQueue(state.queue ?? []);
     byId('working').hidden = !state.isWorking;
     byId('stop').hidden = !state.isWorking;
     byId('send').textContent = !state.threadId ? 'Start' : state.isWorking ? 'Queue' : 'Send';

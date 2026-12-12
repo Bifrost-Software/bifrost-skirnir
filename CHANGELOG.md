@@ -2,6 +2,11 @@
 
 All notable changes to Skírnir.
 
+## 0.19.0 — 2026-12-13
+
+- Messages queued while the agent works are listed above the message box, each with ✎ edit, ▶ send now and ✕ remove. They no longer also appear in the thread itself. After Stop, T3 holds the queue; **Resume queue** lets it go on.
+- The daily T3 check also covers the queue's commands.
+
 ## 0.18.0 — 2026-12-12
 
 - A line like “Changed src/a.ts +3 −1” in a thread can be clicked to see what the agent changed in VS Code's own diff editor. It uses the diff, or the text before and after, that T3 sends with the change; if T3 sent neither, a message says so. Only the changed parts are shown, not the whole file.

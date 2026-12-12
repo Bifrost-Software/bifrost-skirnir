@@ -21,6 +21,7 @@ const HEADER = `<header id="bar" hidden>
 /** The message box with what goes with a message, and the buttons that send it. */
 const COMPOSER = `<footer id="composer" hidden>
   <div id="working" hidden>Working…</div>
+  <div id="queue" hidden></div>
   <div id="chips" hidden></div>
   <div id="suggest" role="listbox" aria-label="Commands and skills" hidden></div>
   <textarea id="input" rows="3"></textarea>

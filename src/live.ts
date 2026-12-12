@@ -558,6 +558,17 @@ interface Run {
   readonly id: string;
   readonly ordinal: number;
   readonly status: string;
+  readonly userMessageId?: string;
+  readonly queuePosition?: number | null;
+  /** A queued run T3 will not start by itself, as after Stop. */
+  readonly queueHeld?: boolean;
+}
+
+/** A message sent while the agent works, waiting for its turn. */
+export interface QueuedMessage {
+  readonly runId: string;
+  readonly text: string;
+  readonly isHeld: boolean;
 }
 
 function isItem(value: unknown): value is Item {
@@ -578,6 +589,7 @@ export class ThreadState {
   private readonly runs = new Map<string, Run>();
   private readonly requests = new Map<string, string>();
   private readonly outputs = new Map<string, unknown>();
+  private readonly messages = new Map<string, string>();
   isLoaded = false;
 
   apply(value: unknown): void {
@@ -591,6 +603,8 @@ export class ThreadState {
       this.items.set(payload.id, payload);
     } else if ((type === 'run.created' || type === 'run.updated') && isRun(payload)) {
       this.runs.set(payload.id, payload);
+    } else if (type === 'message.updated' && hasStrings(payload, 'id', 'text')) {
+      this.messages.set(payload.id, payload.text);
     } else if (type === 'runtime-request.updated' && isRequest(payload)) {
       this.requests.set(payload.id, payload.status);
     }
@@ -600,7 +614,13 @@ export class ThreadState {
     this.items.clear();
     this.runs.clear();
     this.requests.clear();
-    const { visibleTurnItems, turnItems, runs, runtimeRequests } = projection;
+    this.messages.clear();
+    const { visibleTurnItems, turnItems, runs, runtimeRequests, messages } = projection;
+    for (const m of Array.isArray(messages) ? messages : []) {
+      if (hasStrings(m, 'id', 'text')) {
+        this.messages.set(m.id, m.text);
+      }
+    }
     const items: unknown = Array.isArray(visibleTurnItems) ? visibleTurnItems.map((v) => record(v).item) : turnItems;
     listOf(items, isItem).forEach((i) => this.items.set(i.id, i));
     listOf(runs, isRun).forEach((r) => this.runs.set(r.id, r));
@@ -613,10 +633,21 @@ export class ThreadState {
     this.outputs.set(itemId, output);
   }
 
-  /** What to show, oldest first. Rolled back turns are left out. */
+  /** The messages waiting for their turn, in the order T3 will send them. */
+  queue(): QueuedMessage[] {
+    return [...this.runs.values()]
+      .filter((r) => r.status === 'queued')
+      .sort((a, b) => (a.queuePosition ?? a.ordinal) - (b.queuePosition ?? b.ordinal) || a.ordinal - b.ordinal)
+      .map((r) => ({ runId: r.id, text: this.messages.get(r.userMessageId ?? '') ?? '', isHeld: r.queueHeld === true }));
+  }
+
+  /** What to show, oldest first. Rolled back turns are left out, and queued messages are shown as the queue. */
   list(): Item[] {
     return [...this.items.values()]
-      .filter((i) => this.runs.get(i.runId ?? '')?.status !== 'rolled_back')
+      .filter((i) => {
+        const status = this.runs.get(i.runId ?? '')?.status;
+        return status !== 'rolled_back' && !(status === 'queued' && i.type === 'user_message');
+      })
       .map((i) => (this.outputs.has(i.id) ? { ...i, output: this.outputs.get(i.id), outputOmitted: false } : i))
       .sort((a, b) => a.ordinal - b.ordinal);
   }
