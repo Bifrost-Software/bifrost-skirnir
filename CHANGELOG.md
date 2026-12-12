@@ -2,6 +2,11 @@
 
 All notable changes to Skírnir.
 
+## 0.21.0 — 2026-12-13
+
+- Starting a thread in a Git folder offers where it works: **In the folder** (as before) or **New worktree from** a branch, so the agent gets its own copy and the folder is left alone. T3 makes the worktree under its own folder. The choice is shown only while starting a thread. Other folders and folders that are no repository start in the folder, as before.
+- The daily T3 check also starts a thread in the folder and in a worktree.
+
 ## 0.20.0 — 2026-12-13
 
 - Typing **@** in the message box suggests files of the folder in use (names first, then paths; `node_modules`, `.git` and build folders left out). Choosing one writes `@path` into the message as plain text. Threads and pull requests are not offered yet.

@@ -1,6 +1,7 @@
 // Builds what the chat page is sent to show. It only reads: nothing here changes the chat.
 // No VS Code imports, so it can be run and tested with plain Node.
 import { Choice, newThreadChoices, Picker, threadChoices } from './choices';
+import { Branches } from './where';
 import { Model, ProviderTools, QueuedMessage, ShellProject, ShellState, ShellThread, ThreadState } from './live';
 import { itemForPage, PageItem } from './pageData';
 
@@ -25,6 +26,8 @@ export interface ChatSource {
   readonly savedChoice?: Choice;
   /** How many of the thread's newest items to send. */
   readonly shown?: number;
+  /** The open folder's branches. */
+  readonly branches?: Branches;
   /** What goes with the next message. */
   readonly pending: readonly { readonly id: string; readonly label: string }[];
 }
@@ -107,6 +110,8 @@ export interface PageState {
   readonly isWorking?: boolean;
   /** How many items before the first one sent are held but not sent. */
   readonly earlier?: number;
+  /** Where a new thread can work, when the folder is a repository; nothing once a thread is open. */
+  readonly where?: Branches;
   /** Messages waiting for the agent. */
   readonly queue?: readonly QueuedMessage[];
   readonly items?: readonly PageItem[];
@@ -157,6 +162,7 @@ export function pageState(source: ChatSource): PageState {
     isWorking: Boolean(threadId && thread.activeRunId),
     earlier: Math.max(0, items.length - shown),
     queue: threadId ? thread.queue() : [],
+    where: threadId ? undefined : source.branches,
     items: items
       .slice(-shown)
       .map((item) => itemForPage(item, Boolean(item.requestId && thread.isPending(item.requestId)))),

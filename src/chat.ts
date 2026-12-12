@@ -48,6 +48,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       onDidChangeFolder(() => {
         // Another folder of the same workspace: its threads are listed, the open thread stays.
         this.draw();
+        void this.session.loadBranches();
         this.signal();
       }),
       vscode.workspace.onDidChangeWorkspaceFolders(() => {
@@ -244,6 +245,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         shown: this.session.shown,
         models: this.session.models,
         tools: this.session.tools,
+        branches: this.session.branches,
         savedChoice: this.context.workspaceState.get<Choice>(CHOICE_KEY),
         pending: this.attachments.list,
       });

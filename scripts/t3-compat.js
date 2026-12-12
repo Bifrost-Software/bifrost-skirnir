@@ -3,7 +3,7 @@
 // Needs no agent and no account. Run after `npm run compile`: node scripts/t3-compat.js [version]
 const assert = require('node:assert/strict');
 const { execFile, spawn } = require('node:child_process');
-const { mkdtempSync, rmSync } = require('node:fs');
+const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const { createServer } = require('node:net');
 const { tmpdir } = require('node:os');
 const { join } = require('node:path');
@@ -12,6 +12,7 @@ const { randomUUID } = require('node:crypto');
 const { exchangePairing, LiveConnection, SCOPES, ShellState } = require('../out/live');
 const { environmentId, samePath } = require('../out/t3env');
 const { INDEFINITELY } = require('../out/snooze');
+const { branchesFrom, strategyFor, worktreeChoice } = require('../out/where');
 
 const run = promisify(execFile);
 const START_MS = 5 * 60_000;
@@ -121,6 +122,37 @@ async function checkQueue(connection, threadId) {
   await assert.rejects(connection.command({ type: 'queued-run.edit', threadId, runId: 'no-such-run', text: 'x' }), (err) => !/invalid|unknown|decode/i.test(String(err.message)), 'queued-run.edit is not understood');
 }
 
+/**
+ * Where a new thread can work: the folder's branches are listed, and a thread can start in the folder or in a
+ * worktree of its own. Needs git and no agent.
+ */
+async function checkWorkspace(connection, shell, project, folder) {
+  const listed = branchesFrom(await connection.call('vcs.listRefs', { cwd: folder }));
+  assert.ok(listed?.names.includes('main'), 'vcs.listRefs does not list the branches');
+  const launch = async (workspaceStrategy) => {
+    const threadId = randomUUID();
+    await connection.call('orchestration.launchThread', {
+      commandId: randomUUID(),
+      threadId,
+      projectId: project.id,
+      title: 'Compat where',
+      generateTitle: false,
+      modelSelection: { instanceId: 'codex', model: 'gpt-5.5' },
+      runtimeMode: 'approval-required',
+      interactionMode: 'default',
+      workspaceStrategy,
+      initialMessage: { messageId: randomUUID(), text: 'Compat check', attachments: [] },
+    });
+    return until('the thread', ANSWER_MS, () => shell.threads.get(threadId));
+  };
+  const inFolder = await launch(strategyFor(undefined, listed.names));
+  assert.equal(inFolder.worktreePath ?? null, null, 'a thread in the folder has a worktree');
+  const apart = await launch(strategyFor(worktreeChoice('main'), listed.names));
+  // T3 makes the worktree after the thread appears.
+  const path = await until('the worktree', ANSWER_MS, () => shell.threads.get(apart.id)?.worktreePath);
+  assert.ok(!samePath(path, folder), 'a worktree thread works in the folder itself');
+}
+
 /** Settling and snoozing, which the list's buttons do, and that T3 reports each. Indefinitely is a date at the end of time. */
 async function checkSettling(connection, threadId, seen) {
   await connection.command({ type: 'thread.settle', threadId });
@@ -137,13 +169,14 @@ async function checkSettling(connection, threadId, seen) {
  * What the thread list's buttons do: pin, unpin, rename and archive a thread, seen in the thread list.
  * A thread of another folder is listed with the others, and can be managed the same way.
  */
-async function checkManagement(connection, shell, project, other) {
+async function checkManagement(connection, shell, project, other, folder) {
   const threadId = await createThread(connection, project.id, 'Compat check');
   const seen = (what, test) => until(what, ANSWER_MS, () => test(shell.threads.get(threadId)));
   await seen('the new thread', (t) => t);
   await checkOtherFolder(connection, shell, project, other);
   await checkSteer(connection, threadId);
   await checkQueue(connection, threadId);
+  await checkWorkspace(connection, shell, project, folder);
   await connection.command({ type: 'thread.pin', threadId });
   await seen('the pin', (t) => t?.pinnedAt);
   await connection.command({ type: 'thread.unpin', threadId });
@@ -194,7 +227,7 @@ async function checkConnection(base, accessToken, folder, otherFolder) {
       assert.ok(Array.isArray(provider.skills), `${provider.instanceId} lists no skills`);
     }
     const projectOf = (root) => [...shell.projects.values()].find((p) => samePath(p.workspaceRoot, root));
-    await checkManagement(connection, shell, projectOf(folder), projectOf(otherFolder));
+    await checkManagement(connection, shell, projectOf(folder), projectOf(otherFolder), folder);
   } finally {
     connection.close();
   }
@@ -223,10 +256,20 @@ async function check(home, folder, otherFolder) {
   }
 }
 
+/** A repository with one commit on main, which the worktree check starts from. */
+async function makeRepository(folder) {
+  const git = (...args) => run('git', ['-c', 'user.name=Compat', '-c', 'user.email=compat@example.invalid', ...args], { cwd: folder });
+  await git('init', '-q', '-b', 'main');
+  writeFileSync(join(folder, 'a.txt'), 'compat');
+  await git('add', '.');
+  await git('commit', '-q', '-m', 'Compat');
+}
+
 async function main() {
   const root = mkdtempSync(join(tmpdir(), 'skirnir-compat-'));
   try {
     const folder = mkdtempSync(join(root, 'project-'));
+    await makeRepository(folder);
     await check(join(root, 'home'), folder, mkdtempSync(join(root, 'other-')));
     console.log(`t3@${version}: the chat's interface works.`);
   } finally {

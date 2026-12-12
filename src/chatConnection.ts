@@ -174,6 +174,7 @@ export class ChatConnection implements vscode.Disposable {
         this.session.models = modelsFrom(config);
         this.session.tools = toolsFrom(config);
         this.session.draw();
+        void this.session.loadBranches();
       },
       // Reading and replying still work; only starting a thread needs the models.
       (error: Error) => this.output.appendLine(`[skirnir] Chat: couldn't list models: ${error.message}`)

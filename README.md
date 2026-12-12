@@ -23,6 +23,7 @@ Start a thread, watch it being written, and decide what the agent may do: approv
 
 - Start a thread, choosing its model and access. Access is **Supervised** unless you change it.
 - Switch threads from the header: its title, **☰** for this folder's threads (pinned first, newest first, with a search box), **☆** to pin, **＋** for a new one. In the list you can also rename, snooze, settle and archive a thread; snoozed and settled ones sit under their own headings. A drop-down above the list picks **This folder**, **All projects**, or a single other folder, with how many of its threads wait for you: open one, reply, answer its questions. Your choice is kept while the tab is open. A thread waiting for you is marked, in any folder.
+- In a Git folder, a new thread can work in the folder or in a worktree of its own made from a branch.
 - Type `@` in the message box to add a file of the folder to the message by its path.
 - Queued messages are listed above the message box, where they can be edited, sent now or removed, and a queue held by Stop can be resumed.
 - Click a changed file in a thread to see the agent's change in VS Code's diff editor.

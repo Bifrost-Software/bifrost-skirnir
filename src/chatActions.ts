@@ -7,6 +7,7 @@ import { ChatSession } from './chatSession';
 import { CHOICE_KEY, modelKey, selectionFor } from './choices';
 import { openChange } from './diffView';
 import { dispatchModeFor } from './dispatch';
+import { strategyFor } from './where';
 import { snoozeChoices } from './snooze';
 import { currentFolder } from './folder';
 import { record, text } from './guards';
@@ -284,7 +285,7 @@ export class ChatActions {
   }
 
   /** Starts a thread in the open folder with its first message. */
-  private async launch(connection: LiveConnection, typed: string, { model, access, options, mode }: PageMessage): Promise<void> {
+  private async launch(connection: LiveConnection, typed: string, { model, access, options, mode, where }: PageMessage): Promise<void> {
     const project = this.session.project();
     const chosen = this.session.models.find((m) => modelKey(m) === model);
     if (!project || !chosen || !ACCESS.some((a) => a.value === access)) {
@@ -306,12 +307,14 @@ export class ChatActions {
       modelSelection,
       runtimeMode: access,
       interactionMode,
-      workspaceStrategy: { type: 'root' },
+      workspaceStrategy: strategyFor(where, this.session.branches?.names ?? []),
       initialMessage: { messageId: randomUUID(), text, attachments },
     });
     sent();
     await this.handleSent();
     this.session.showLaunched(threadId);
+    // A worktree can start a new branch.
+    void this.session.loadBranches();
   }
 
   private async threadPath(threadId: string): Promise<string> {

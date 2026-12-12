@@ -22,6 +22,7 @@
   const input = byId('input');
   const model = byId('model');
   const access = byId('access');
+  const where = byId('where');
   const mode = byId('mode');
   const suggestBox = byId('suggest');
   // The "/" commands and "$" skills of each agent, and what the message box offers right now.
@@ -701,7 +702,24 @@
     box.replaceChildren(...rows);
   }
 
+  /** For a new thread in a repository: work in the folder, or in a worktree made from a branch. */
+  function drawWhere(branches) {
+    where.hidden = !branches;
+    if (!branches) return;
+    const key = JSON.stringify(branches);
+    if (where.dataset.key === key) return;
+    where.dataset.key = key;
+    const kept = where.value;
+    const current = branches.current ? ` (${branches.current})` : '';
+    where.replaceChildren(
+      new Option(`In the folder${current}`, 'folder'),
+      ...branches.names.map((name) => new Option(`New worktree from ${name}`, `worktree:${name}`))
+    );
+    if ([...where.options].some((o) => o.value === kept)) where.value = kept;
+  }
+
   function drawComposer(state) {
+    drawWhere(state.where);
     drawQueue(state.queue ?? []);
     byId('working').hidden = !state.isWorking;
     byId('stop').hidden = !state.isWorking;
@@ -746,7 +764,7 @@
       if (isSending || (!input.value.trim() && !hasPending)) return;
       isSending = true;
       problem.hidden = true;
-      post('send', { text: input.value, model: model.value, access: access.value, mode: mode.value, options: settingValues(), delivery });
+      post('send', { text: input.value, model: model.value, access: access.value, mode: mode.value, where: where.value, options: settingValues(), delivery });
     });
   }
 
