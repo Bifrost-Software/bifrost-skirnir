@@ -22,14 +22,14 @@ Start a thread, watch it being written, and decide what the agent may do: approv
 <img src="images/answer.png" alt="An agent's answer in the chat tab" width="298" align="right">
 
 - Start a thread, choosing its model and access. Access is **Supervised** unless you change it.
-- Switch threads from the header: its title, **☰** for this folder's threads (pinned first, newest first, with a search box), **☆** to pin, **＋** for a new one. In the list you can also rename and archive a thread. A thread waiting for you is marked.
+- Switch threads from the header: its title, **☰** for this folder's threads (pinned first, newest first, with a search box), **☆** to pin, **＋** for a new one. In the list you can also rename and archive a thread. **Show other folders** adds the threads of every other folder T3 knows, under a heading for each: open one, reply, answer its questions. A thread waiting for you is marked, in any folder.
 - Read a thread as it is written, reply, or stop a run. A reply sent while the agent works is queued.
 - Answer approval requests: **Approve**, **Allow this session**, **Deny**, or the choices T3 offers for that request.
 - Answer the agent's questions: pick one or several options, or type your own.
 - Change the model, its settings (such as reasoning effort or fast mode) and the access for the next turn.
 - Attach files (**＋ File**), quote the selected code (**＋ Selection**), or paste or drop an image.
 
-While the tab is hidden, a count on it and a notification tell you when a thread of this folder is waiting for you.
+While the tab is hidden, a count on it and a notification tell you when a thread, in this folder or another, is waiting for you.
 
 **Connect** asks T3 for two permissions only: read threads, and operate threads. Operating includes approving, and Skírnir approves only when you click. The connection lasts 30 days. **Skírnir: Disconnect Chat** forgets it in VS Code; to revoke it, use T3's **Settings → Sharing & access**.
 

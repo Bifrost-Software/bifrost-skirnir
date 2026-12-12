@@ -423,12 +423,17 @@ export class ShellState {
     return [...this.threads.values()].filter((t) => t.activeRunId !== null && !t.archivedAt && !t.deletedAt).length;
   }
 
-  /** A project's own threads, newest first. */
-  threadsOf(projectId: string): ShellThread[] {
+  /** Every thread worth listing, in any project, newest first. */
+  visibleThreads(): ShellThread[] {
     return [...this.threads.values()]
-      .filter((t) => t.projectId === projectId && !t.archivedAt && !t.deletedAt)
+      .filter((t) => !t.archivedAt && !t.deletedAt)
       .filter((t) => t.lineage?.relationshipToParent !== 'subagent')
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  }
+
+  /** A project's own threads, newest first. */
+  threadsOf(projectId: string): ShellThread[] {
+    return this.visibleThreads().filter((t) => t.projectId === projectId);
   }
 }
 

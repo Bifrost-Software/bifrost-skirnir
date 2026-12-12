@@ -2,6 +2,12 @@
 
 All notable changes to Skírnir.
 
+## 0.8.0 — 2026-12-12
+
+- The thread list can show the threads of other folders: **Show other folders** in the list adds them under a heading for each folder. Open one, reply to it, answer its questions, pin, rename or archive it from the chat tab. The search also matches folder names there.
+- A thread waiting for you in another folder now counts on the tab and gets a notification, as in this folder. The list shows how many wait.
+- The daily T3 check also covers threads in a second folder.
+
 ## 0.7.1 — 2026-12-12
 
 - No change to the extension. The first release published to Open VSX, for Cursor, VSCodium and similar editors, which have not been tested yet.

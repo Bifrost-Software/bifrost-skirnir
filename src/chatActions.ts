@@ -26,16 +26,16 @@ export class ChatActions {
   ) {}
 
   select({ threadId }: PageMessage): void {
-    const isKnown = this.session.threads().some((t) => t.id === threadId);
+    const isKnown = this.session.visible().some((t) => t.id === threadId);
     this.session.show(isKnown ? threadId : undefined);
   }
 
   /** Pins, unpins or archives a thread of this folder, as T3's own list does. */
   async manage({ type, threadId }: PageMessage): Promise<void> {
-    const known = this.session.threads().find((t) => t.id === threadId);
+    const known = this.session.visible().find((t) => t.id === threadId);
     const command = MANAGE[type];
     if (!known || !command || !this.session.connection) {
-      throw new Error('That thread is no longer in this folder.');
+      throw new Error('That thread is gone.');
     }
     await this.session.connection.command({ type: command, threadId: known.id });
     this.output.appendLine(`[skirnir] Chat: ${command} for thread ${known.id}.`);
@@ -43,9 +43,9 @@ export class ChatActions {
 
   /** Asks for a new title, because a webview can't, and gives the thread that one. */
   async rename({ threadId }: PageMessage): Promise<void> {
-    const known = this.session.threads().find((t) => t.id === threadId);
+    const known = this.session.visible().find((t) => t.id === threadId);
     if (!known || !this.session.connection) {
-      throw new Error('That thread is no longer in this folder.');
+      throw new Error('That thread is gone.');
     }
     const title = (await vscode.window.showInputBox({ title: 'Rename thread', value: known.title }))?.trim();
     if (title && title !== known.title) {

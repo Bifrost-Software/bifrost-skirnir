@@ -21,12 +21,14 @@
 
   /**
    * The threads whose title holds what was typed, in the same order.
-   * @param {{ title: string }[]} threads
+   * @param {{ title: string, folder?: string }[]} threads
    * @param {string} query
+   * @param {boolean} [hasFolders] Whether the folder's name counts too.
    */
-  function matching(threads, query) {
+  function matching(threads, query, hasFolders = false) {
     const wanted = String(query).trim().toLowerCase();
-    return wanted ? threads.filter((t) => t.title.toLowerCase().includes(wanted)) : threads;
+    const text = (t) => (hasFolders ? `${t.title} ${t.folder ?? ''}` : t.title).toLowerCase();
+    return wanted ? threads.filter((t) => text(t).includes(wanted)) : threads;
   }
 
   function node(tag, className, text) {
@@ -70,21 +72,41 @@
     return made;
   }
 
-  /**
-   * Fills the list, pinned threads under their own heading.
-   * @param {HTMLElement} into
-   * @param {object[]} threads
-   * @param {{ query: string, openId?: string, act: (type: string, threadId: string) => void }} options
-   */
-  function draw(into, threads, { query, openId, act }) {
-    const shown = matching(threads, query);
+  /** This folder's threads: pinned ones under their own heading. */
+  function hereRows(shown, openId, act) {
     const pinned = shown.filter((t) => t.isPinned);
-    const others = shown.filter((t) => !t.isPinned);
+    const recent = shown.filter((t) => !t.isPinned);
     const parts = [];
     if (pinned.length) parts.push(node('h2', 'thread-heading', 'Pinned'), ...pinned.map((t) => row(t, t.id === openId, act)));
-    if (others.length && pinned.length) parts.push(node('h2', 'thread-heading', 'Recent'));
-    parts.push(...others.map((t) => row(t, t.id === openId, act)));
-    if (!shown.length) parts.push(node('p', 'muted', threads.length ? 'No thread matches.' : 'No threads for this folder yet.'));
+    if (recent.length && pinned.length) parts.push(node('h2', 'thread-heading', 'Recent'));
+    parts.push(...recent.map((t) => row(t, t.id === openId, act)));
+    return parts;
+  }
+
+  /** Threads of other folders, a heading for each folder in the order its newest thread comes. */
+  function folderRows(shown, openId, act) {
+    const byFolder = new Map();
+    for (const t of shown) byFolder.set(t.folder, [...(byFolder.get(t.folder) ?? []), t]);
+    return [...byFolder].flatMap(([folder, list]) => [
+      node('h2', 'thread-heading folder', folder),
+      ...list.map((t) => row(t, t.id === openId, act)),
+    ]);
+  }
+
+  /**
+   * Fills the list: this folder's threads, then those of other folders when they are given.
+   * @param {HTMLElement} into
+   * @param {object[]} threads This folder's threads.
+   * @param {{ query: string, openId?: string, act: (type: string, threadId: string) => void, elsewhere?: object[] }} options
+   */
+  function draw(into, threads, { query, openId, act, elsewhere = [] }) {
+    const here = matching(threads, query);
+    const there = matching(elsewhere, query, true);
+    const parts = [...hereRows(here, openId, act), ...folderRows(there, openId, act)];
+    if (!parts.length) {
+      const isEmpty = !threads.length && !elsewhere.length;
+      parts.push(node('p', 'muted', isEmpty ? 'No threads for this folder yet.' : 'No thread matches.'));
+    }
     into.replaceChildren(...parts);
   }
 

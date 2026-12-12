@@ -107,7 +107,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   private signal(): void {
-    this.notices.signal(this.view, this.session.connection ? this.session.threads() : []);
+    this.notices.signal(this.view, this.session.connection ? this.session.visible() : []);
   }
 
   /** Messages from the page. Everything is checked against what we hold, not taken on trust. */

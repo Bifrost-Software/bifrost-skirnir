@@ -74,24 +74,34 @@ async function createCredential(env) {
   return credential;
 }
 
-/** What the thread list's buttons do: pin, unpin, rename and archive a thread, seen in the thread list. */
-async function checkManagement(connection, shell, project) {
+/** Creates a thread, which needs no agent until a message is sent. */
+async function createThread(connection, projectId, title) {
   const threadId = randomUUID();
-  const seen = (what, test) => until(what, ANSWER_MS, () => test(shell.threads.get(threadId)));
   await connection.command({
     type: 'thread.create',
     threadId,
-    projectId: project.id,
+    projectId,
     createdBy: 'user',
     creationSource: 'web',
-    title: 'Compat check',
+    title,
     modelSelection: { instanceId: 'codex', model: 'gpt-5.5' },
     runtimeMode: 'approval-required',
     interactionMode: 'default',
     branch: null,
     worktreePath: null,
   });
+  return threadId;
+}
+
+/**
+ * What the thread list's buttons do: pin, unpin, rename and archive a thread, seen in the thread list.
+ * A thread of another folder is listed with the others, and can be managed the same way.
+ */
+async function checkManagement(connection, shell, project, other) {
+  const threadId = await createThread(connection, project.id, 'Compat check');
+  const seen = (what, test) => until(what, ANSWER_MS, () => test(shell.threads.get(threadId)));
   await seen('the new thread', (t) => t);
+  await checkOtherFolder(connection, shell, project, other);
   await connection.command({ type: 'thread.pin', threadId });
   await seen('the pin', (t) => t?.pinnedAt);
   await connection.command({ type: 'thread.unpin', threadId });
@@ -103,8 +113,20 @@ async function checkManagement(connection, shell, project) {
   assert.equal(shell.threadsOf(project.id).some((t) => t.id === threadId), false, 'an archived thread is still listed');
 }
 
+async function checkOtherFolder(connection, shell, project, other) {
+  const awayId = await createThread(connection, other.id, 'Compat away');
+  await until('the thread of the other folder', ANSWER_MS, () => shell.threads.get(awayId));
+  const listed = shell.visibleThreads().map((t) => t.id);
+  assert.ok(listed.includes(awayId), 'a thread of another folder is not listed');
+  assert.equal(shell.threadsOf(project.id).some((t) => t.id === awayId), false, 'it is listed under this folder');
+  await connection.command({ type: 'thread.pin', threadId: awayId });
+  await until('the pin on the other folder', ANSWER_MS, () => shell.threads.get(awayId)?.pinnedAt);
+  await connection.command({ type: 'thread.archive', threadId: awayId });
+  await until('its archive', ANSWER_MS, () => !shell.threads.get(awayId) || shell.threads.get(awayId).archivedAt);
+}
+
 /** What the chat does when it connects: follow the thread list and read the agents. */
-async function checkConnection(base, accessToken, folder) {
+async function checkConnection(base, accessToken, folder, otherFolder) {
   const connection = await LiveConnection.open(base, accessToken, () => undefined);
   try {
     const shell = new ShellState();
@@ -114,20 +136,23 @@ async function checkConnection(base, accessToken, folder) {
       if (failure) {
         throw failure;
       }
-      return [...shell.projects.values()].some((p) => samePath(p.workspaceRoot, folder));
+      return [folder, otherFolder].every((f) => [...shell.projects.values()].some((p) => samePath(p.workspaceRoot, f)));
     });
     const config = await connection.call('server.getConfig', {});
     assert.ok(Array.isArray(config?.providers), 'server.getConfig lists no providers');
-    await checkManagement(connection, shell, [...shell.projects.values()].find((p) => samePath(p.workspaceRoot, folder)));
+    const projectOf = (root) => [...shell.projects.values()].find((p) => samePath(p.workspaceRoot, root));
+    await checkManagement(connection, shell, projectOf(folder), projectOf(otherFolder));
   } finally {
     connection.close();
   }
 }
 
-async function check(home, folder) {
+async function check(home, folder, otherFolder) {
   const env = { ...process.env, T3CODE_HOME: home, NO_COLOR: '1' };
-  const [addCommand, addArgs] = t3(['project', 'add', folder]);
-  await run(addCommand, addArgs, { env, timeout: START_MS });
+  for (const added of [folder, otherFolder]) {
+    const [addCommand, addArgs] = t3(['project', 'add', added]);
+    await run(addCommand, addArgs, { env, timeout: START_MS });
+  }
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const [command, args] = t3(['serve', '--host', '127.0.0.1', '--port', String(port)]);
@@ -139,7 +164,7 @@ async function check(home, folder) {
       return environmentId(base).catch(() => undefined);
     });
     const token = await exchangePairing(base, await createCredential(env), 'Skírnir compatibility check');
-    await checkConnection(base, token.accessToken, folder);
+    await checkConnection(base, token.accessToken, folder, otherFolder);
   } finally {
     await stop(server);
   }
@@ -149,7 +174,7 @@ async function main() {
   const root = mkdtempSync(join(tmpdir(), 'skirnir-compat-'));
   try {
     const folder = mkdtempSync(join(root, 'project-'));
-    await check(join(root, 'home'), folder);
+    await check(join(root, 'home'), folder, mkdtempSync(join(root, 'other-')));
     console.log(`t3@${version}: the chat's interface works.`);
   } finally {
     // The server may hold a file for a moment after it ends.

@@ -28,17 +28,28 @@ export interface ChatSource {
 export interface PageThread {
   readonly id: string;
   readonly title: string;
+  /** The folder it belongs to, by name. */
+  readonly folder: string;
   readonly updatedAt: string;
   readonly isPinned: boolean;
   readonly hasRequest: boolean;
   readonly isWorking: boolean;
 }
 
+/** How many threads of other folders are sent: they are redrawn with every change. */
+const ELSEWHERE_LIMIT = 100;
+
+/** The last part of a folder's path, which is how people call it. */
+export function folderName(root: string | undefined): string {
+  return root?.split(/[\\/]+/).filter(Boolean).pop() ?? 'Unknown folder';
+}
+
 /** Pinned threads first, each group newest first. */
-export function threadsForPage(threads: readonly ShellThread[]): PageThread[] {
+export function threadsForPage(threads: readonly ShellThread[], shell: ShellState): PageThread[] {
   const list = threads.map((t) => ({
     id: t.id,
     title: t.title,
+    folder: folderName(shell.projects.get(t.projectId)?.workspaceRoot),
     updatedAt: t.updatedAt,
     isPinned: Boolean(t.pinnedAt),
     hasRequest: t.pendingRuntimeRequest !== null,
@@ -49,7 +60,10 @@ export function threadsForPage(threads: readonly ShellThread[]): PageThread[] {
 
 export interface PageState {
   readonly screen: Screen;
+  /** This folder's threads. */
   readonly threads?: readonly PageThread[];
+  /** Threads of other folders, newest first. */
+  readonly elsewhere?: readonly PageThread[];
   readonly threadId?: string;
   readonly picker?: Picker;
   readonly pending?: ChatSource['pending'];
@@ -75,13 +89,16 @@ export function pageState(source: ChatSource): PageState {
   if (screen.name !== 'chat') {
     return { screen };
   }
+  const all = shell.visibleThreads();
   const threads = project ? shell.threadsOf(project.id) : [];
   const items = threadId ? thread.list() : [];
   return {
     screen,
-    threads: threadsForPage(threads),
+    threads: threadsForPage(threads, shell),
+    elsewhere: threadsForPage(all.filter((t) => t.projectId !== project?.id).slice(0, ELSEWHERE_LIMIT), shell),
     threadId,
-    picker: picker(source, threads),
+    // A thread of another folder can be the open one, so its settings come from the whole list.
+    picker: picker(source, all),
     pending: source.pending,
     isLoading: Boolean(threadId) && !thread.isLoaded,
     isWorking: Boolean(threadId && thread.activeRunId),
