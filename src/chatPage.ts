@@ -5,6 +5,7 @@ import { randomBytes } from 'crypto';
 /** The bar with the open thread's title and buttons, and the list of threads under it. */
 const HEADER = `<header id="bar" hidden>
   <h1 id="title">New thread</h1>
+  <select id="activity" aria-label="How much of the agent's activity to show" title="How much of the agent's activity to show"></select>
   <button id="pin" class="quiet" title="Pin this thread" hidden>☆</button>
   <button id="history" class="quiet" title="Threads in this folder" aria-expanded="false">☰</button>
   <button id="new" class="quiet" title="New thread">＋</button>
@@ -52,6 +53,7 @@ ${HEADER}
 </footer>
 <script nonce="${nonce}" src="${file('markdown.js')}"></script>
 <script nonce="${nonce}" src="${file('threadList.js')}"></script>
+<script nonce="${nonce}" src="${file('activity.js')}"></script>
 <script nonce="${nonce}" src="${file('chat.js')}"></script>
 </body>
 </html>`;
