@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.7.1 — 2026-12-12
+
+- No change to the extension. The first release published to Open VSX, for Cursor, VSCodium and similar editors, which have not been tested yet.
+
 ## 0.7.0 — 2026-12-12
 
 - Free T3 for the desktop app from Skírnir itself: **⏏** in the chat tab, a button in the Threads view, or **Skírnir: Stop Server**. No restart of VS Code is needed.
