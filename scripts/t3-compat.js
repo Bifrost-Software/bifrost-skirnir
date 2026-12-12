@@ -94,6 +94,25 @@ async function createThread(connection, projectId, title) {
 }
 
 /**
+ * Steering a message into a run is understood: with no such run, T3 says so, where an unknown kind of
+ * dispatch is refused without a reason. Needs no agent.
+ */
+async function checkSteer(connection, threadId) {
+  const dispatch = (dispatchMode) =>
+    connection.command({
+      type: 'message.dispatch',
+      createdBy: 'user',
+      creationSource: 'web',
+      threadId,
+      messageId: randomUUID(),
+      text: 'Compat check',
+      attachments: [],
+      dispatchMode,
+    });
+  await assert.rejects(dispatch({ type: 'steer_active', targetRunId: 'no-such-run' }), /not found/i, 'steer_active is not understood');
+}
+
+/**
  * What the thread list's buttons do: pin, unpin, rename and archive a thread, seen in the thread list.
  * A thread of another folder is listed with the others, and can be managed the same way.
  */
@@ -102,6 +121,7 @@ async function checkManagement(connection, shell, project, other) {
   const seen = (what, test) => until(what, ANSWER_MS, () => test(shell.threads.get(threadId)));
   await seen('the new thread', (t) => t);
   await checkOtherFolder(connection, shell, project, other);
+  await checkSteer(connection, threadId);
   await connection.command({ type: 'thread.pin', threadId });
   await seen('the pin', (t) => t?.pinnedAt);
   await connection.command({ type: 'thread.unpin', threadId });

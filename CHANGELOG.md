@@ -2,6 +2,11 @@
 
 All notable changes to Skírnir.
 
+## 0.10.0 — 2026-12-12
+
+- While the agent works, **Steer** (or Ctrl+Enter, Cmd+Enter on a Mac) adds your message to the turn that is running. **Queue** (Enter) still holds it for after the turn. T3 may queue a steered message anyway when the agent can't take it mid-turn.
+- The daily T3 check also covers steering.
+
 ## 0.9.0 — 2026-12-12
 
 - The thread list has a drop-down in place of the **Show other folders** button: **This folder**, **All projects**, or any one other folder, each with its thread count and how many wait for you. The choice is kept while the tab is open. Folders that share a name are shown with the folder above them.

@@ -561,6 +561,8 @@
     byId('working').hidden = !state.isWorking;
     byId('stop').hidden = !state.isWorking;
     byId('send').textContent = !state.threadId ? 'Start' : state.isWorking ? 'Queue' : 'Send';
+    byId('send').title = state.isWorking ? 'Send this after the turn that is running (Enter)' : '';
+    byId('steer').hidden = !(state.threadId && state.isWorking);
     byId('picker').hidden = !state.picker;
     if (!state.picker) options.hidden = true;
     input.placeholder = state.threadId
@@ -592,12 +594,13 @@
     problem.hidden = false;
   }
 
-  function handleSend() {
+  /** @param {string} [delivery] 'steer' adds the message to the running turn; otherwise it waits for it. */
+  function handleSend(delivery) {
     void reading.then(() => {
       if (isSending || (!input.value.trim() && !hasPending)) return;
       isSending = true;
       problem.hidden = true;
-      post('send', { text: input.value, model: model.value, access: access.value, options: settingValues() });
+      post('send', { text: input.value, model: model.value, access: access.value, options: settingValues(), delivery });
     });
   }
 
@@ -693,7 +696,8 @@
   });
   byId('open').addEventListener('click', () => post('openInT3'));
   byId('handOver').addEventListener('click', () => post('handOver'));
-  byId('send').addEventListener('click', handleSend);
+  byId('send').addEventListener('click', () => handleSend());
+  byId('steer').addEventListener('click', () => handleSend('steer'));
   byId('addFile').addEventListener('click', () => post('attachFile'));
   byId('addSelection').addEventListener('click', () => post('attachSelection'));
   byId('stop').addEventListener('click', () => post('stop'));
@@ -701,7 +705,11 @@
   window.addEventListener('dragover', handleDragOver);
   window.addEventListener('dragleave', handleDragLeave);
   window.addEventListener('drop', handleDrop);
-  input.addEventListener('keydown', handleEnter(handleSend));
+  // Ctrl+Enter or Cmd+Enter steers while the agent works; Enter queues.
+  input.addEventListener('keydown', (event) => {
+    const isSteering = (event.ctrlKey || event.metaKey) && !byId('steer').hidden;
+    handleEnter(() => handleSend(isSteering ? 'steer' : undefined))(event);
+  });
 
   window.addEventListener('message', ({ data }) => {
     if (data.type === 'state') {

@@ -50,6 +50,8 @@ export interface PageMessage {
   readonly decision?: string;
   readonly model?: string;
   readonly access?: string;
+  /** For a message sent while the agent works: 'steer' to add it to the running turn, else it is queued. */
+  readonly delivery?: string;
   readonly answers?: unknown;
   readonly options?: unknown;
   readonly images?: unknown;
@@ -68,6 +70,7 @@ export function pageMessage(value: unknown): PageMessage {
     decision: textOf(message.decision),
     model: textOf(message.model),
     access: textOf(message.access),
+    delivery: textOf(message.delivery),
     answers: message.answers,
     options: message.options,
     images: message.images,

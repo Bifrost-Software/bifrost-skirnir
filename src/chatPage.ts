@@ -46,6 +46,7 @@ ${HEADER}
     <button id="addFile" class="quiet" title="Attach files">＋ File</button>
     <button id="addSelection" class="quiet" title="Attach the code selected in the editor">＋ Selection</button>
     <button id="stop" class="quiet" hidden>Stop</button>
+    <button id="steer" class="quiet" hidden title="Add this to the turn that is running now, instead of after it (Ctrl+Enter)">Steer</button>
     <button id="send">Send</button>
   </div>
 </footer>
