@@ -28,6 +28,7 @@ const COMPOSER = `<footer id="composer" hidden>
   <div id="picker" class="row" hidden>
     <select id="model" aria-label="Model"></select>
     <select id="mode" aria-label="Mode" title="Build does the work; Plan only proposes a plan first" hidden></select>
+    <select id="where" aria-label="Where the thread works" title="In the folder itself, or in a worktree of its own made from a branch" hidden></select>
     <select id="access" aria-label="Access" title="What the agent may do without asking"></select>
   </div>
   <div id="options" class="row" hidden></div>

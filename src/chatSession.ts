@@ -4,6 +4,7 @@ import { ITEMS_STEP, Screen } from './chatState';
 import { currentFolder } from './folder';
 import { LiveConnection, Model, ProviderTools, ShellProject, ShellState, ShellThread, ThreadState } from './live';
 import { samePath } from './t3env';
+import { Branches, branchesFrom } from './where';
 
 export class ChatSession {
   connection?: LiveConnection;
@@ -14,6 +15,8 @@ export class ChatSession {
   shown = ITEMS_STEP;
   models: readonly Model[] = [];
   tools: Readonly<Record<string, ProviderTools>> = {};
+  /** The open folder's branches, for starting a thread in a worktree. */
+  branches?: Branches;
   screen: Screen = { name: 'connecting' };
   /** A thread just started here, which the list may not show yet. */
   private launched?: string;
@@ -49,6 +52,19 @@ export class ChatSession {
   fail(error: Error): void {
     this.output.appendLine(`[skirnir] Chat: ${error.message}`);
     this.become({ name: 'error', message: error.message });
+  }
+
+  /** Reads the open folder's branches from T3. A folder that is no repository has none. */
+  async loadBranches(): Promise<void> {
+    const folder = currentFolder();
+    const { connection } = this;
+    try {
+      this.branches = folder && connection ? branchesFrom(await connection.call('vcs.listRefs', { cwd: folder })) : undefined;
+    } catch (err) {
+      this.branches = undefined;
+      this.output.appendLine(`[skirnir] Chat: couldn't list branches: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    this.draw();
   }
 
   /** Switches the open thread. */

@@ -54,6 +54,8 @@ export interface PageMessage {
   readonly mode?: string;
   /** For a message sent while the agent works: 'steer' to add it to the running turn, else it is queued. */
   readonly delivery?: string;
+  /** For a new thread: 'folder', or 'worktree:<branch>' for a worktree made from that branch. */
+  readonly where?: string;
   readonly answers?: unknown;
   readonly options?: unknown;
   readonly images?: unknown;
@@ -74,6 +76,7 @@ export function pageMessage(value: unknown): PageMessage {
     access: textOf(message.access),
     mode: textOf(message.mode),
     delivery: textOf(message.delivery),
+    where: textOf(message.where),
     answers: message.answers,
     options: message.options,
     images: message.images,
