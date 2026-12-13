@@ -197,9 +197,6 @@ summary {
 .row button {
   padding-inline: 6px;
 }
-#addSelection {
-  margin-right: auto;
-}
 #chips {
   display: flex;
   flex-wrap: wrap;
@@ -382,7 +379,7 @@ header {
 }
 #activity {
   flex: none;
-  max-width: 9em;
+  max-width: 12em;
 }
 #suggest {
   display: flex;
@@ -473,4 +470,92 @@ button.linklike:hover {
   margin-bottom: 4px;
   text-align: left;
   color: var(--vscode-descriptionForeground);
+}
+
+/* The pickers read as plain text with a chevron, as VS Code's own toolbars do, and only show a box on hover or focus. */
+footer select,
+header select {
+  flex: 0 1 auto;
+  padding: 2px 2px;
+  background: transparent;
+  border-color: transparent;
+}
+footer select:hover:not(:disabled),
+header select:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+}
+footer select:focus-visible,
+header select:focus-visible {
+  border-color: var(--vscode-focusBorder);
+  outline: none;
+}
+#picker,
+#options {
+  justify-content: flex-start;
+  gap: 2px 6px;
+}
+#options select {
+  flex: 0 1 auto;
+}
+body.vscode-high-contrast select,
+body.vscode-high-contrast-light select {
+  border-color: var(--vscode-contrastBorder);
+}
+
+/* One rounded box holds the text, what goes with it and the buttons, as in other chat views. */
+#box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 6px 4px;
+  background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
+  border-radius: 10px;
+}
+#box:focus-within {
+  border-color: var(--vscode-focusBorder);
+}
+#box textarea {
+  padding: 2px 4px;
+  background: transparent;
+  border: none;
+  outline: none;
+  resize: none;
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.tools .spacer {
+  flex: 1;
+}
+button.round {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+}
+#settings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+}
+#settings .row {
+  display: contents;
+}
+/* The pickers are outlined pills, so they read as pickers and not as plain text. */
+footer select,
+header select {
+  padding: 1px 6px;
+  font-size: 0.95em;
+  border: 1px solid var(--vscode-widget-border, var(--vscode-dropdown-border, var(--vscode-input-border, transparent)));
+  border-radius: 12px;
+}
+footer select:hover:not(:disabled),
+header select:hover:not(:disabled) {
+  border-color: var(--vscode-focusBorder);
 }

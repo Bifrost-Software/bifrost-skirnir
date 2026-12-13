@@ -23,22 +23,27 @@ const HEADER = `<header id="bar" hidden>
 const COMPOSER = `<footer id="composer" hidden>
   <div id="working" hidden>Working…</div>
   <div id="queue" hidden></div>
-  <div id="chips" hidden></div>
   <div id="suggest" role="listbox" aria-label="Commands and skills" hidden></div>
-  <textarea id="input" rows="3"></textarea>
-  <div id="picker" class="row" hidden>
-    <select id="model" aria-label="Model"></select>
-    <select id="mode" aria-label="Mode" title="Build does the work; Plan only proposes a plan first" hidden></select>
-    <select id="where" aria-label="Where the thread works" title="In the folder itself, or in a worktree of its own made from a branch" hidden></select>
-    <select id="access" aria-label="Access" title="What the agent may do without asking"></select>
+  <div id="box">
+    <div id="chips" hidden></div>
+    <textarea id="input" rows="3"></textarea>
+    <div class="tools">
+      <button id="addFile" class="quiet" title="Attach files" aria-label="Attach files"><span class="codicon codicon-add"></span></button>
+      <button id="addSelection" class="quiet" title="Attach the code selected in the editor" aria-label="Attach the selected code"><span class="codicon codicon-selection"></span></button>
+      <span class="spacer"></span>
+      <button id="stop" class="quiet" hidden title="Stop the agent"><span class="codicon codicon-debug-stop"></span> Stop</button>
+      <button id="steer" class="quiet" hidden title="Add this to the turn that is running now, instead of after it (Ctrl+Enter)">Steer</button>
+      <button id="send" class="round" title="Send (Enter)" aria-label="Send"><span class="codicon codicon-arrow-up"></span></button>
+    </div>
   </div>
-  <div id="options" class="row" hidden></div>
-  <div class="row">
-    <button id="addFile" class="quiet" title="Attach files"><span class="codicon codicon-add"></span> File</button>
-    <button id="addSelection" class="quiet" title="Attach the code selected in the editor"><span class="codicon codicon-add"></span> Selection</button>
-    <button id="stop" class="quiet" hidden>Stop</button>
-    <button id="steer" class="quiet" hidden title="Add this to the turn that is running now, instead of after it (Ctrl+Enter)">Steer</button>
-    <button id="send">Send</button>
+  <div id="settings">
+    <div id="picker" class="row" hidden>
+      <select id="model" aria-label="Model"></select>
+      <select id="mode" aria-label="Mode" title="Build does the work; Plan only proposes a plan first" hidden></select>
+      <select id="where" aria-label="Where the thread works" title="In the folder itself, or in a worktree of its own made from a branch" hidden></select>
+      <select id="access" aria-label="Access" title="What the agent may do without asking"></select>
+    </div>
+    <div id="options" class="row" hidden></div>
   </div>
 </footer>`;
 
