@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.30.0 — 2026-12-13
+
+- Skírnir now loads in a folder you have not trusted (or a window with no folder) instead of being switched off with no explanation. There it ignores the folder's own values for the settings that run a command or choose the server, and uses yours; the thread list says so and offers **Trust this folder**. The README tells you to open and trust a folder first.
+
 ## 0.29.0 — 2026-12-13
 
 - The chat can open as an editor tab: **Skírnir: Open Chat in Editor**, also a button in the thread list's title bar. Editors that ignore the secondary side bar (Grok's editor is one) never got the Chat view, only the read-only thread list. There, the chat tab also opens when you click a thread and when a thread needs you.

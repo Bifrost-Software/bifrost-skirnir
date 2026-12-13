@@ -17,6 +17,8 @@ Start a thread, watch it being written, and decide what the agent may do: approv
 3. Open a project folder in VS Code and open the **Skírnir** tab in the secondary side bar (`Ctrl+Alt+B` shows that bar). An editor with no secondary side bar (Grok's editor, for one) has no such tab: run **Skírnir: Open Chat in Editor** (or the chat button in the thread list's title bar) and the chat opens as an editor tab; there, clicking a thread opens it in that chat.
 4. Click **Start T3** if it is offered, then **Connect**.
 
+Open a folder first. A window with no folder, or a folder you have not trusted, is in Restricted Mode (see **Privacy and security**): the editor shows a banner, and Skírnir then ignores the folder's own Skírnir settings.
+
 ## Chat tab
 
 <img src="images/answer.png" alt="An agent's answer in the chat tab" width="298" align="right">
@@ -96,7 +98,7 @@ Nobody has tried these by hand yet, so this is what the design implies, not what
 
 If you try one of these, [tell us what happened](https://github.com/Bifrost-Software/bifrost-skirnir/issues/new/choose).
 
-"Not tested" means just that: it may well work. Virtual workspaces and untrusted workspaces are not supported.
+"Not tested" means just that: it may well work. Virtual workspaces are not supported.
 
 ## Privacy and security
 
@@ -104,7 +106,7 @@ If you try one of these, [tell us what happened](https://github.com/Bifrost-Soft
 - What you send in a thread goes to that server, and from there to the agent you chose, under that provider's terms.
 - Sign-ins are kept in VS Code's secret storage.
 - T3's server log contains login tokens, so don't share the output of **Skírnir: Show Server Output**.
-- In an untrusted workspace Skírnir is off, because a workspace's settings can change the command it runs.
+- In a folder you have not trusted (Restricted Mode) Skírnir still loads, but ignores that folder's values for the settings that run a command or choose the server (`command`, `pairCommand`, `projectCommand`, `passWorkspaceFolder`, `addWorkspaceProject`, `serverUrl`, `autoStart`) and uses yours, because a folder's settings could otherwise change the command it runs. Trust the folder to use its own values.
 
 ## Commands
 

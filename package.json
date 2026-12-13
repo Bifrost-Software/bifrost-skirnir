@@ -2,7 +2,7 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: a chat tab and your threads, and T3's own page in VS Code's browser.",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "publisher": "bifrost-software",
   "repository": {
     "type": "git",
@@ -31,8 +31,17 @@
   ],
   "capabilities": {
     "untrustedWorkspaces": {
-      "supported": false,
-      "description": "Skírnir runs the T3 command from your settings, which a workspace can change."
+      "supported": "limited",
+      "description": "Skírnir runs the T3 command from your settings. In a folder you have not trusted it ignores the folder's own values for the settings that run a command or choose the server, and uses yours.",
+      "restrictedConfigurations": [
+        "skirnir.command",
+        "skirnir.pairCommand",
+        "skirnir.projectCommand",
+        "skirnir.passWorkspaceFolder",
+        "skirnir.addWorkspaceProject",
+        "skirnir.serverUrl",
+        "skirnir.autoStart"
+      ]
     },
     "virtualWorkspaces": false
   },
@@ -252,6 +261,11 @@
       ]
     },
     "viewsWelcome": [
+      {
+        "view": "skirnir.threads",
+        "contents": "This folder is not trusted, so Skírnir uses only your own settings, not the folder's. [Trust this folder](command:workbench.trust.manage)",
+        "when": "!isWorkspaceTrusted"
+      },
       {
         "view": "skirnir.threads",
         "contents": "T3 is not running.\n[Start T3](command:skirnir.startServer)",
