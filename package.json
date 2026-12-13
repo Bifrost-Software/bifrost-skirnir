@@ -2,7 +2,7 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: a chat tab and your threads, and T3's own page in VS Code's browser.",
-  "version": "0.33.0",
+  "version": "0.34.0",
   "publisher": "bifrost-software",
   "repository": {
     "type": "git",
@@ -149,8 +149,13 @@
         "category": "Skírnir"
       },
       {
+        "command": "skirnir.openThreadInChat",
+        "title": "Open Thread in Chat",
+        "category": "Skírnir"
+      },
+      {
         "command": "skirnir.showThread",
-        "title": "Show Messages",
+        "title": "Show Messages as Text",
         "category": "Skírnir"
       },
       {
@@ -325,6 +330,11 @@
         }
       ],
       "view/item/context": [
+        {
+          "command": "skirnir.showThread",
+          "when": "view == skirnir.threads && viewItem =~ /thread/",
+          "group": "1_view@1"
+        },
         {
           "command": "skirnir.answerThread",
           "when": "view == skirnir.threads && viewItem =~ /\\banswer\\b|\\bapproval\\b/",

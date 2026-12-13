@@ -14,7 +14,7 @@ Start a thread, watch it being written, and decide what the agent may do: approv
 
 1. Have an agent ready in T3 Code, such as Claude Code or Codex, installed and signed in.
 2. Have T3 Code itself: the desktop app or the `t3` command. Without either, Skírnir runs `npx -y t3@latest serve`, which needs [Node.js](https://nodejs.org) and downloads T3 from npm.
-3. Open a project folder in VS Code and open the **Skírnir** tab in the secondary side bar (`Ctrl+Alt+B` shows that bar). An editor with no secondary side bar (Grok's editor, for one) has no such tab: run **Skírnir: Open Chat in Editor** (or the chat button in the thread list's title bar) and the chat opens as an editor tab; there, clicking a thread opens it in that chat.
+3. Open a project folder in VS Code and open the **Skírnir** tab in the secondary side bar (`Ctrl+Alt+B` shows that bar). An editor with no secondary side bar (Grok's editor, for one) has no such tab: run **Skírnir: Open Chat in Editor** (or the chat button in the thread list's title bar) and the chat opens as an editor tab.
 4. Click **Start T3** if it is offered, then **Connect**.
 
 Open a folder first. A window with no folder, or a folder you have not trusted, is in Restricted Mode (see **Privacy and security**): the editor shows a banner, and Skírnir then ignores the folder's own Skírnir settings.
@@ -51,7 +51,7 @@ Attachments can be up to 10 MB for images (PNG, JPEG, GIF or WebP when pasted or
 
 ![The open folder's threads in the activity bar](images/threads.png)
 
-The activity bar icon lists the open folder's threads. If T3 is already running, such as the desktop app, Skírnir connects to it by itself. You can start a thread, reply, stop a run, answer questions and read the latest messages, or right-click code or a file and choose **Skírnir: Send to Skírnir Thread**.
+The activity bar icon lists the open folder's threads. If T3 is already running, such as the desktop app, Skírnir connects to it by itself. Clicking a thread opens it in the chat; right-click it and choose **Show Messages as Text** for a read-only copy of the latest messages. You can start a thread, reply, stop a run, answer questions, or right-click code or a file and choose **Skírnir: Send to Skírnir Thread**.
 
 Click **Sign In** once. T3 asks for a sign-in code, which you get in T3 under **Settings → Sharing & access** or with `t3 auth pairing create`, and for the access to give. It preselects **Read only**:
 
