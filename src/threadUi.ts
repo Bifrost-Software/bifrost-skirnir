@@ -11,7 +11,7 @@ export function treeItem(thread: Thread): vscode.TreeItem {
   item.tooltip = `${thread.title}\n${state}\n${thread.model}`;
   item.iconPath = icon(thread);
   item.contextValue = ['thread', ACTIVE.includes(thread.status) ? 'active' : '', thread.needs ?? ''].join(' ');
-  item.command = { command: 'skirnir.showThread', title: 'Show Messages', arguments: [thread] };
+  item.command = { command: 'skirnir.openThreadInChat', title: 'Open in Chat', arguments: [thread] };
   return item;
 }
 

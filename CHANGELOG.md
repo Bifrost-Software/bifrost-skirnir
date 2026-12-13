@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.34.0 — 2026-12-13
+
+- Clicking a thread in the thread list opens it in the chat (side bar, or an editor tab where the editor has no side bar), where you can reply, stop and approve. The read-only text of its messages is still there: right-click the thread and choose **Show Messages as Text**.
+
 ## 0.33.0 — 2026-12-13
 
 - **New Thread** in the thread list (the + button, the empty list's link and **Skírnir: New Thread**) now opens the chat on a new thread, in the side bar or, where the editor has none, as an editor tab. Before, it only asked for the message in a box at the top and the chat stayed closed, so in VSCodium you had to open the secondary side bar yourself. Starting a thread about selected code or a file (**Send to Skírnir Thread**) still asks in the box.
