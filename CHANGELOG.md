@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.31.0 — 2026-12-13
+
+- The Skírnir output channel starts with a line naming the editor (its name, URI scheme, host and the VS Code version it is built on), to tell forks apart.
+
 ## 0.30.0 — 2026-12-13
 
 - Skírnir now loads in a folder you have not trusted (or a window with no folder) instead of being switched off with no explanation. There it ignores the folder's own values for the settings that run a command or choose the server, and uses yours; the thread list says so and offers **Trust this folder**. The README tells you to open and trust a folder first.

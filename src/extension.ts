@@ -20,6 +20,9 @@ export interface SkirnirApi {
 
 export function activate(context: vscode.ExtensionContext): SkirnirApi {
   const output = vscode.window.createOutputChannel('Skírnir');
+  // Which editor this is, so a problem on a fork can be told apart from one in VS Code.
+  const { appName, uriScheme, appHost } = vscode.env;
+  output.appendLine(`[skirnir] Editor: ${appName} (${uriScheme}, host ${appHost}), VS Code ${vscode.version}`);
   server = new T3Server(output, context.globalState);
   const t3 = server;
   const status = statusBar(t3);
