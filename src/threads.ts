@@ -227,28 +227,43 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
     return this.client;
   }
 
+  private signInAbort: AbortController | undefined;
+
+  /** Stops a sign-in that is waiting for approval. */
+  cancelSignIn(): void {
+    this.signInAbort?.abort();
+    this.signInAbort = undefined;
+  }
+
   async signIn(): Promise<void> {
     const base = new URL(await this.server.start()).origin;
-    const token = await vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Notification,
-        title: 'Approve access in the T3 tab that opens…',
-        cancellable: true,
-      },
-      async (_progress, cancel) => {
-        // A browser that is already logged in to T3 can approve with one click.
-        await openT3(this.context, this.server);
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-        const abort = new AbortController();
-        cancel.onCancellationRequested(() => abort.abort());
-        return signIn(
-          base,
-          (url) => this.openPage(url),
-          async (url) => (await vscode.env.asExternalUri(vscode.Uri.parse(url))).toString(true),
-          abort.signal
-        );
+    // Not a notification: while one is showing, the editor's built-in browser (VS Code, VSCodium)
+    // pauses, so the person could not click Approve in the T3 tab. The status bar waits quietly.
+    this.cancelSignIn();
+    const abort = new AbortController();
+    this.signInAbort = abort;
+    const waiting = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
+    waiting.text = '$(sync~spin) Skírnir: approve access in the T3 tab';
+    waiting.tooltip = 'Click to cancel the sign-in';
+    waiting.command = 'skirnir.cancelSignIn';
+    waiting.show();
+    let token: Awaited<ReturnType<typeof signIn>>;
+    try {
+      // A browser that is already logged in to T3 can approve with one click.
+      await openT3(this.context, this.server);
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      token = await signIn(
+        base,
+        (url) => this.openPage(url),
+        async (url) => (await vscode.env.asExternalUri(vscode.Uri.parse(url))).toString(true),
+        abort.signal
+      );
+    } finally {
+      waiting.dispose();
+      if (this.signInAbort === abort) {
+        this.signInAbort = undefined;
       }
-    );
+    }
     await this.context.secrets.store(await secretKey(base), JSON.stringify(token));
     this.note(`Signed in to ${base}.`);
     this.client = undefined;
