@@ -249,8 +249,10 @@ export class ThreadsView implements vscode.TreeDataProvider<Thread>, vscode.Text
     waiting.show();
     let token: Awaited<ReturnType<typeof signIn>>;
     try {
-      // A browser that is already logged in to T3 can approve with one click.
-      await openT3(this.context, this.server);
+      // Log the browser in to T3 again each time, so Approve works with one click. Skírnir only
+      // remembers that it paired once; the browser's own login can be gone (VSCodium), and the
+      // approval page then wants a sign-in code typed in.
+      await openT3(this.context, this.server, { shouldForcePair: true });
       await new Promise((resolve) => setTimeout(resolve, 2500));
       token = await signIn(
         base,
