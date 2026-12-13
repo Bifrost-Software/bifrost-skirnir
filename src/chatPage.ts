@@ -6,16 +6,16 @@ import { randomBytes } from 'crypto';
 const HEADER = `<header id="bar" hidden>
   <h1 id="title">New thread</h1>
   <select id="activity" aria-label="How much of the agent's activity to show" title="How much of the agent's activity to show"></select>
-  <button id="pin" class="quiet" title="Pin this thread" hidden>☆</button>
-  <button id="history" class="quiet" title="Threads in this folder" aria-expanded="false">☰</button>
-  <button id="new" class="quiet" title="New thread">＋</button>
-  <button id="open" class="quiet" title="Open in T3">↗</button>
-  <button id="handOver" class="quiet" title="Stop the T3 server Skírnir started, to free T3 for the desktop app">⏏</button>
+  <button id="pin" class="quiet" title="Pin this thread" hidden><span class="codicon codicon-star-empty"></span></button>
+  <button id="history" class="quiet" title="Threads in this folder" aria-expanded="false"><span class="codicon codicon-history"></span></button>
+  <button id="new" class="quiet" title="New thread"><span class="codicon codicon-add"></span></button>
+  <button id="open" class="quiet" title="Open in T3"><span class="codicon codicon-link-external"></span></button>
+  <button id="handOver" class="quiet" title="Stop the T3 server Skírnir started, to free T3 for the desktop app"><span class="codicon codicon-debug-disconnect"></span></button>
 </header>
 <section id="threadPanel" hidden>
   <input id="search" type="search" placeholder="Search threads…" aria-label="Search threads">
   <select id="scope" hidden aria-label="Which folders' threads to list"></select>
-  <button id="addFolder" class="quiet" title="Make another folder a T3 project">＋ Add a folder as a project…</button>
+  <button id="addFolder" class="quiet" title="Make another folder a T3 project"><span class="codicon codicon-new-folder"></span> Add a folder as a project…</button>
   <div id="entries"></div>
 </section>`;
 
@@ -34,8 +34,8 @@ const COMPOSER = `<footer id="composer" hidden>
   </div>
   <div id="options" class="row" hidden></div>
   <div class="row">
-    <button id="addFile" class="quiet" title="Attach files">＋ File</button>
-    <button id="addSelection" class="quiet" title="Attach the code selected in the editor">＋ Selection</button>
+    <button id="addFile" class="quiet" title="Attach files"><span class="codicon codicon-add"></span> File</button>
+    <button id="addSelection" class="quiet" title="Attach the code selected in the editor"><span class="codicon codicon-add"></span> Selection</button>
     <button id="stop" class="quiet" hidden>Stop</button>
     <button id="steer" class="quiet" hidden title="Add this to the turn that is running now, instead of after it (Ctrl+Enter)">Steer</button>
     <button id="send">Send</button>
@@ -49,12 +49,13 @@ export function chatPage(webview: vscode.Webview, media: vscode.Uri): string {
   const nonce = randomBytes(16).toString('base64');
   const file = (name: string) => webview.asWebviewUri(vscode.Uri.joinPath(media, name)).toString();
   // No images, links or outside resources: what an agent writes can't make the page load anything.
-  const policy = `default-src 'none'; style-src ${webview.cspSource}; script-src 'nonce-${nonce}'`;
+  const policy = `default-src 'none'; style-src ${webview.cspSource}; font-src ${webview.cspSource}; script-src 'nonce-${nonce}'`;
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${policy}">
+<link rel="stylesheet" href="${file('codicon.css')}">
 <link rel="stylesheet" href="${file('chat.css')}">
 </head>
 <body>

@@ -72,7 +72,8 @@
   }
 
   function action(label, title, onClick) {
-    const made = node('button', 'quiet', label);
+    const made = node('button', 'quiet');
+    made.append(node('span', `codicon codicon-${label}`));
     made.title = title;
     made.setAttribute('aria-label', title);
     made.addEventListener('click', (event) => {
@@ -104,16 +105,16 @@
     main.addEventListener('click', () => act('select', thread.id));
     const actions = node('span', 'thread-actions');
     actions.append(
-      action(thread.isPinned ? '★' : '☆', thread.isPinned ? 'Unpin' : 'Pin', () => act(thread.isPinned ? 'unpin' : 'pin', thread.id)),
-      action('✎', 'Rename', () => act('rename', thread.id)),
-      action('⑂', 'Fork: continue from here in a new thread', () => act('fork', thread.id)),
+      action(thread.isPinned ? 'star-full' : 'star-empty', thread.isPinned ? 'Unpin' : 'Pin', () => act(thread.isPinned ? 'unpin' : 'pin', thread.id)),
+      action('edit', 'Rename', () => act('rename', thread.id)),
+      action('repo-forked', 'Fork: continue from here in a new thread', () => act('fork', thread.id)),
       thread.snoozedUntil
-        ? action('☀', 'Wake now', () => act('unsnooze', thread.id))
-        : action('☾', 'Snooze…', () => act('snooze', thread.id)),
+        ? action('bell', 'Wake now', () => act('unsnooze', thread.id))
+        : action('bell-slash', 'Snooze…', () => act('snooze', thread.id)),
       thread.isSettled
-        ? action('↺', 'Reopen', () => act('unsettle', thread.id))
-        : action('✓', 'Settle: put it away as finished', () => act('settle', thread.id)),
-      action('▣', 'Archive', () => act('archive', thread.id))
+        ? action('discard', 'Reopen', () => act('unsettle', thread.id))
+        : action('check', 'Settle: put it away as finished', () => act('settle', thread.id)),
+      action('archive', 'Archive', () => act('archive', thread.id))
     );
     const made = node('div', isOpen ? 'thread-row open' : 'thread-row');
     made.append(main, actions);
