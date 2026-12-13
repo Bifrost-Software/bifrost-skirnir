@@ -116,6 +116,12 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     }
   }
 
+  /** Shows the chat on a new thread, ready to type. */
+  async newThread(): Promise<void> {
+    await this.show();
+    this.session.show(undefined);
+  }
+
   /** Editors that ignore the secondary side bar (some forks) never register the Chat view. */
   async hasSideBar(): Promise<boolean> {
     return (await vscode.commands.getCommands(true)).includes('skirnir.chat.focus');

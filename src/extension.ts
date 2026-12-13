@@ -150,7 +150,7 @@ function threadCommands(threads: ThreadsView, chat: ChatView, withErrors: WithEr
     registerCommand('skirnir.cancelSignIn', () => threads.cancelSignIn()),
     registerCommand('skirnir.signOut', withErrors(() => threads.signOut())),
     registerCommand('skirnir.refreshThreads', withErrors(() => threads.refresh())),
-    registerCommand('skirnir.newThread', withErrors(() => threads.newThread())),
+    registerCommand('skirnir.newThread', withErrors(() => chat.newThread())),
     registerCommand('skirnir.sendToThread', withErrors((uri?: vscode.Uri) => threads.sendToThread(uri))),
     registerCommand('skirnir.showThread', withErrors((t?: Thread) => showThread(threads, chat, t))),
     registerCommand('skirnir.replyThread', withErrors((t?: Thread) => threads.reply(t))),
