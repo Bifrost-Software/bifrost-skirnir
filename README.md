@@ -19,6 +19,8 @@ Start a thread, watch it being written, and decide what the agent may do: approv
 
 Open a folder first. A window with no folder, or a folder you have not trusted, is in Restricted Mode (see **Privacy and security**): the editor shows a banner, and Skírnir then ignores the folder's own Skírnir settings.
 
+If your editor does not offer the newest version yet (editors other than VS Code read their own copy of the extension list, which can run hours behind), download `skirnir-<version>.vsix` from the [GitHub releases](https://github.com/Bifrost-Software/bifrost-skirnir/releases) and run **Extensions: Install from VSIX…** from the Command Palette. Reload the window afterwards. Every release has the file attached.
+
 ## Chat tab
 
 <img src="images/answer.png" alt="An agent's answer in the chat tab" width="298" align="right">
