@@ -8,7 +8,7 @@ export class WaitingNotices {
 
   constructor(private readonly handleOpen: (threadId: string) => void) {}
 
-  signal(view: vscode.WebviewView | undefined, threads: readonly ShellThread[]): void {
+  signal(view: vscode.WebviewView | undefined, isShowing: boolean, threads: readonly ShellThread[]): void {
     const waiting = threads.filter((t) => t.pendingRuntimeRequest);
     if (view) {
       view.badge = waiting.length
@@ -19,7 +19,7 @@ export class WaitingNotices {
       const key = `${thread.id} ${thread.pendingRuntimeRequest?.createdAt}`;
       if (!this.noticed.has(key)) {
         this.noticed.add(key);
-        if (!view?.visible) {
+        if (!isShowing) {
           void this.announce(thread);
         }
       }
@@ -30,7 +30,6 @@ export class WaitingNotices {
     const what = thread.pendingRuntimeRequest?.kind === 'user_input' ? 'has a question for you' : 'needs your approval';
     const title = thread.title.length > 60 ? `${thread.title.slice(0, 60)}…` : thread.title;
     if (await vscode.window.showInformationMessage(`T3 thread "${title}" ${what}.`, 'Open Chat')) {
-      await vscode.commands.executeCommand('skirnir.chat.focus');
       this.handleOpen(thread.id);
     }
   }

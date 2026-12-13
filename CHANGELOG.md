@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.29.0 — 2026-12-13
+
+- The chat can open as an editor tab: **Skírnir: Open Chat in Editor**, also a button in the thread list's title bar. Editors that ignore the secondary side bar (Grok's editor is one) never got the Chat view, only the read-only thread list. There, the chat tab also opens when you click a thread and when a thread needs you.
+
 ## 0.28.0 — 2026-12-13
 
 - Signing in to the thread list works in VSCodium (and any editor whose built-in browser pauses while a notification shows): the wait for approval is now a status bar item (click it to cancel) instead of a notification, so the **Approve** button in the T3 tab can be clicked. Starting Sign In again cancels the earlier wait.

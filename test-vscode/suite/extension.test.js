@@ -49,6 +49,16 @@ module.exports = [
     await vscode.commands.executeCommand('skirnir.threads.focus');
   }],
 
+  ['the chat opens as an editor tab, once', async () => {
+    await activated();
+    const tabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.label === 'Skírnir');
+    await vscode.commands.executeCommand('skirnir.openChatInEditor');
+    await until('the chat tab', () => tabs().length === 1);
+    await vscode.commands.executeCommand('skirnir.openChatInEditor');
+    assert.equal(tabs().length, 1);
+    await Promise.all(tabs().map((t) => vscode.window.tabGroups.close(t)));
+  }],
+
   ['stopping a server that is not running says so and fails nothing', async () => {
     await activated();
     await vscode.commands.executeCommand('skirnir.stopServer');
