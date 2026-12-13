@@ -78,11 +78,22 @@ The chat was last tested with T3 **0.1.15**.
 | | Tested | Not tested yet |
 |---|---|---|
 | System | Windows 11, by hand | macOS, Linux, by hand (see below) |
-| Where VS Code runs the code | Local folders | Remote SSH, WSL, Dev Containers |
+| Where VS Code runs the code | Local folders | Remote SSH, WSL, Dev Containers (not tried by hand; see below) |
 | Agents | Claude Code, Codex | Cursor, OpenCode, Grok Build, ACP agents |
 | Editor | VS Code 1.150 (1.106 or newer is required) | Older releases, Cursor, VSCodium and other forks |
 
 On macOS and Linux nobody has used Skírnir by hand yet. What does run there, on every change: the build, the lint, the unit tests, the extension started inside a real VS Code (its commands, views and the folder it follows), and ending a server the way Skírnir does, with what it started. The check against T3's own interface runs daily on Linux. Not covered there: the integrated browser command, T3's installer paths (`~/.local/bin/t3`) and a real agent session. If you try it, [tell us what you find](https://github.com/Bifrost-Software/bifrost-skirnir/issues/new/choose).
+
+### Remote SSH, WSL and Dev Containers
+
+Nobody has tried these by hand yet, so this is what the design implies, not what has been seen. Skírnir runs where your files are, so in a remote window it runs on the remote side:
+
+- It starts its own T3 server there, with the remote's own T3 data. That is not the T3 desktop app on your own computer, so threads you made in the desktop app don't appear.
+- The remote needs Node and `npx` (or an installed `t3`), because the default command is `npx -y t3@latest`. Check this first if the server doesn't start. In WSL, make sure `npx` is the Linux one and not a Windows one reached through `/mnt/c`.
+- **Skírnir: Open T3** sends the server's port through VS Code's port forwarding, so the page opens in your local browser. This is the one part written for remote windows.
+- To use a server you run yourself, set `skirnir.serverUrl` to an address the remote side can reach (for example one you forward there with `ssh -R`), with a pairing link from `t3 pair`.
+
+If you try one of these, [tell us what happened](https://github.com/Bifrost-Software/bifrost-skirnir/issues/new/choose).
 
 "Not tested" means just that: it may well work. Virtual workspaces and untrusted workspaces are not supported.
 
