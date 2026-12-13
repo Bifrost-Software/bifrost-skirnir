@@ -89,6 +89,11 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     await vscode.commands.executeCommand('skirnir.chat.focus');
   }
 
+  /** Asks for a folder and makes it a T3 project, so its threads can be listed and started here. */
+  addFolder(): Promise<void> {
+    return this.actions.addFolder();
+  }
+
   /** How many agents are working in T3, as far as the thread list shows. */
   workingCount(): number {
     return this.session.connection ? this.session.shell.workingCount() : 0;
@@ -165,6 +170,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         return this.actions.snooze(message);
       case 'rename':
         return this.actions.rename(message);
+      case 'addFolder':
+        return this.actions.addFolder();
       case 'fork':
         return this.actions.fork(message);
       default:

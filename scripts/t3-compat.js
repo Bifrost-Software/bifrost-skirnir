@@ -6,7 +6,7 @@ const { execFile, spawn } = require('node:child_process');
 const { mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const { createServer } = require('node:net');
 const { tmpdir } = require('node:os');
-const { join } = require('node:path');
+const { dirname, join } = require('node:path');
 const { promisify } = require('node:util');
 const { randomUUID } = require('node:crypto');
 const { exchangePairing, LiveConnection, SCOPES, ShellState } = require('../out/live');
@@ -204,6 +204,13 @@ async function checkMention(connection, project, environment) {
   assert.match(kept.text, /t3-context:\/\/v1\/thread\//);
 }
 
+/** A folder can be added as a project over the connection, as the "Add a folder as a project" button does. */
+async function checkAddProject(connection, shell, folder) {
+  const added = mkdtempSync(join(dirname(folder), 'added-'));
+  await connection.call('projects.mutate', { commandId: randomUUID(), type: 'project.create', projectId: randomUUID(), title: 'Compat added', workspaceRoot: added });
+  await until('the added project', ANSWER_MS, () => [...shell.projects.values()].some((p) => samePath(p.workspaceRoot, added)));
+}
+
 /** Settling and snoozing, which the list's buttons do, and that T3 reports each. Indefinitely is a date at the end of time. */
 async function checkSettling(connection, threadId, seen) {
   await connection.command({ type: 'thread.settle', threadId });
@@ -228,6 +235,7 @@ async function checkManagement(connection, shell, project, other, folder, base) 
   await checkSteer(connection, threadId);
   await checkQueue(connection, threadId);
   await checkFork(connection, shell, threadId);
+  await checkAddProject(connection, shell, folder);
   await checkMention(connection, project, await environmentId(base));
   await checkWorkspace(connection, shell, project, folder);
   await connection.command({ type: 'thread.pin', threadId });
