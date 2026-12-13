@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.33.0 — 2026-12-13
+
+- **New Thread** in the thread list (the + button, the empty list's link and **Skírnir: New Thread**) now opens the chat on a new thread, in the side bar or, where the editor has none, as an editor tab. Before, it only asked for the message in a box at the top and the chat stayed closed, so in VSCodium you had to open the secondary side bar yourself. Starting a thread about selected code or a file (**Send to Skírnir Thread**) still asks in the box.
+
 ## 0.32.0 — 2026-12-13
 
 - Sign In logs the editor's browser in to T3 first, every time. Before, it did so only the first time, and when the browser had lost its login (seen in VSCodium) the approval page asked for a sign-in code and kept **Approve** disabled until one was typed.
