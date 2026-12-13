@@ -9,6 +9,7 @@ import { workspaceFiles } from './workspaceFiles';
 import { ChatConnection } from './chatConnection';
 import { WaitingNotices } from './chatNotices';
 import { chatPage } from './chatPage';
+import { ChatHome, chooseHome, focusCommand } from './chatHome';
 import { ChatSession } from './chatSession';
 import { pageState } from './chatState';
 import { Choice, CHOICE_KEY } from './choices';
@@ -24,6 +25,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   /** The chat as an editor tab, for editors that have no secondary side bar. */
   private panel?: vscode.WebviewPanel;
   private drawing?: NodeJS.Timeout;
+  /** Where this editor shows the chat view, worked out once at startup. */
+  private readonly home: Promise<ChatHome> = chooseHome();
   private readonly session: ChatSession;
   private readonly connection: ChatConnection;
   private readonly actions: ChatActions;
@@ -46,6 +49,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     );
     this.disposables.push(
       vscode.window.registerWebviewViewProvider('skirnir.chat', this),
+      vscode.window.registerWebviewViewProvider('skirnir.chatPanel', this),
       server.onDidChange(() => void this.connection.open()),
       onDidChangeFolder(() => {
         // Another folder of the same workspace: its threads are listed, the open thread stays.
@@ -104,11 +108,12 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     });
   }
 
-  /** Shows the chat where the editor has room for it: the side bar, else an editor tab. */
+  /** Shows the chat where the editor has room for it: the side bar, the bottom panel, else an editor tab. */
   async show(threadId?: string): Promise<void> {
-    if (await this.hasSideBar()) {
-      await vscode.commands.executeCommand('skirnir.chat.focus');
-    } else {
+    try {
+      await vscode.commands.executeCommand(focusCommand(await this.home));
+    } catch (err) {
+      this.output.appendLine(`[skirnir] Chat view unavailable, opening an editor tab: ${toError(err).message}`);
       this.openInEditor();
     }
     if (threadId) {
@@ -120,11 +125,6 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   async newThread(): Promise<void> {
     await this.show();
     this.session.show(undefined);
-  }
-
-  /** Editors that ignore the secondary side bar (some forks) never register the Chat view. */
-  async hasSideBar(): Promise<boolean> {
-    return (await vscode.commands.getCommands(true)).includes('skirnir.chat.focus');
   }
 
   private fill(host: vscode.WebviewView | vscode.WebviewPanel): void {
