@@ -2,7 +2,7 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: a chat tab and your threads, and T3's own page in VS Code's browser.",
-  "version": "0.35.0",
+  "version": "0.36.0",
   "publisher": "bifrost-software",
   "repository": {
     "type": "git",
@@ -215,6 +215,17 @@
           "type": "string",
           "default": "",
           "markdownDescription": "Connect to an already-running T3 server (for example one started with `t3 up`) instead of starting one. Example: `http://localhost:3773`, or a pairing link from `t3 pair`. When set, the extension never starts or stops a server."
+        },
+        "skirnir.chatPlacement": {
+          "type": "string",
+          "enum": ["auto", "view", "editor"],
+          "enumDescriptions": [
+            "An editor tab in Cursor and Grok Build, the chat view elsewhere",
+            "Always the chat view (side bar, or bottom panel where the side bar is refused)",
+            "Always an editor tab"
+          ],
+          "default": "auto",
+          "description": "Where the chat opens when you click a thread, start a new one or a thread needs you."
         },
         "skirnir.autoStart": {
           "type": "boolean",

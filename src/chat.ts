@@ -9,7 +9,7 @@ import { workspaceFiles } from './workspaceFiles';
 import { ChatConnection } from './chatConnection';
 import { WaitingNotices } from './chatNotices';
 import { chatPage } from './chatPage';
-import { ChatHome, chooseHome, focusCommand } from './chatHome';
+import { ChatHome, chooseHome, focusCommand, Placement, usesEditorTab } from './chatHome';
 import { ChatSession } from './chatSession';
 import { pageState } from './chatState';
 import { Choice, CHOICE_KEY } from './choices';
@@ -110,14 +110,23 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
 
   /** Shows the chat where the editor has room for it: the side bar, the bottom panel, else an editor tab. */
   async show(threadId?: string): Promise<void> {
+    const placement = vscode.workspace.getConfiguration('skirnir').get<Placement>('chatPlacement', 'auto');
+    if (usesEditorTab(placement, vscode.env.appName)) {
+      this.openInEditor();
+    } else {
+      await this.showView();
+    }
+    if (threadId) {
+      this.session.show(threadId);
+    }
+  }
+
+  private async showView(): Promise<void> {
     try {
       await vscode.commands.executeCommand(focusCommand(await this.home));
     } catch (err) {
       this.output.appendLine(`[skirnir] Chat view unavailable, opening an editor tab: ${toError(err).message}`);
       this.openInEditor();
-    }
-    if (threadId) {
-      this.session.show(threadId);
     }
   }
 

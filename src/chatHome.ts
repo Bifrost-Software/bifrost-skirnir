@@ -5,6 +5,21 @@ import * as vscode from 'vscode';
 
 export type ChatHome = 'sideBar' | 'panel';
 
+/** The setting `skirnir.chatPlacement`. */
+export type Placement = 'auto' | 'view' | 'editor';
+
+/**
+ * Whether the chat opens as an editor tab instead of in its view. Cursor and Grok Build (still
+ * called Cursor in its own name) keep the secondary side bar for their agent and move the chat
+ * into a narrow Explorer pane, so there a tab is roomier. Elsewhere the view is used.
+ */
+export function usesEditorTab(placement: Placement, appName: string): boolean {
+  if (placement !== 'auto') {
+    return placement === 'editor';
+  }
+  return /\b(cursor|grok)\b/i.test(appName);
+}
+
 /** The command VS Code registers for a contributed view: its absence means the editor dropped it. */
 const SIDE_BAR_FOCUS = 'skirnir.chat.focus';
 const PANEL_FOCUS = 'skirnir.chatPanel.focus';
