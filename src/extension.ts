@@ -37,7 +37,7 @@ export function activate(context: vscode.ExtensionContext): SkirnirApi {
     chat,
     registerDiffView(),
     ...chatCommands(chat, withErrors),
-    ...threadCommands(threads, withErrors),
+    ...threadCommands(threads, chat, withErrors),
     vscode.workspace.onDidChangeConfiguration(handleSettingsChange)
   );
 
@@ -125,12 +125,22 @@ function chatCommands(chat: ChatView, withErrors: WithErrors): vscode.Disposable
   const { registerCommand } = vscode.commands;
   return [
     registerCommand('skirnir.disconnectChat', withErrors(() => chat.forget())),
+    registerCommand('skirnir.openChatInEditor', withErrors(() => Promise.resolve(chat.openInEditor()))),
     registerCommand('skirnir.addFolderAsProject', withErrors(() => chat.addFolder())),
     registerCommand('skirnir.addToChat', withErrors((uri?: vscode.Uri, uris?: vscode.Uri[]) => chat.add(uri, uris))),
   ];
 }
 
-function threadCommands(threads: ThreadsView, withErrors: WithErrors): vscode.Disposable[] {
+/** Where the editor has no chat in the side bar, a thread opens in the chat as an editor tab. */
+async function showThread(threads: ThreadsView, chat: ChatView, thread?: Thread): Promise<void> {
+  if (thread && !(await chat.hasSideBar())) {
+    await chat.show(thread.threadId);
+    return;
+  }
+  await threads.showThread(thread);
+}
+
+function threadCommands(threads: ThreadsView, chat: ChatView, withErrors: WithErrors): vscode.Disposable[] {
   const { registerCommand } = vscode.commands;
   return [
     registerCommand('skirnir.signIn', withErrors(() => threads.signIn())),
@@ -139,7 +149,7 @@ function threadCommands(threads: ThreadsView, withErrors: WithErrors): vscode.Di
     registerCommand('skirnir.refreshThreads', withErrors(() => threads.refresh())),
     registerCommand('skirnir.newThread', withErrors(() => threads.newThread())),
     registerCommand('skirnir.sendToThread', withErrors((uri?: vscode.Uri) => threads.sendToThread(uri))),
-    registerCommand('skirnir.showThread', withErrors((t?: Thread) => threads.showThread(t))),
+    registerCommand('skirnir.showThread', withErrors((t?: Thread) => showThread(threads, chat, t))),
     registerCommand('skirnir.replyThread', withErrors((t?: Thread) => threads.reply(t))),
     registerCommand('skirnir.answerThread', withErrors((t?: Thread) => threads.answer(t))),
     registerCommand('skirnir.stopThread', withErrors((t?: Thread) => threads.interrupt(t))),

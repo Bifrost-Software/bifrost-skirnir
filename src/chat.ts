@@ -1,4 +1,4 @@
-// The chat tab in the secondary side bar. The extension holds the connection and the token; the
+// The chat tab in the secondary side bar, or an editor tab where that bar is missing. The extension holds the connection and the token; the
 // page in media/ only draws what it is sent and reports clicks.
 import * as vscode from 'vscode';
 import { Attachments } from './attachments';
@@ -21,12 +21,14 @@ const DRAW_MS = 60;
 
 export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   private view?: vscode.WebviewView;
+  /** The chat as an editor tab, for editors that have no secondary side bar. */
+  private panel?: vscode.WebviewPanel;
   private drawing?: NodeJS.Timeout;
   private readonly session: ChatSession;
   private readonly connection: ChatConnection;
   private readonly actions: ChatActions;
   private readonly attachments = new Attachments(() => this.draw());
-  private readonly notices = new WaitingNotices((threadId) => this.session.show(threadId));
+  private readonly notices = new WaitingNotices((threadId) => void this.show(threadId));
   private readonly disposables: vscode.Disposable[] = [];
 
   constructor(
@@ -39,8 +41,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
       isShowing: () => this.isShowing,
       handleThreadsChange: () => this.signal(),
     });
-    this.actions = new ChatActions(context, server, output, this.session, this.attachments, async () =>
-      this.view?.webview.postMessage({ type: 'sent' })
+    this.actions = new ChatActions(context, server, output, this.session, this.attachments, () =>
+      this.post({ type: 'sent' })
     );
     this.disposables.push(
       vscode.window.registerWebviewViewProvider('skirnir.chat', this),
@@ -71,11 +73,8 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
-    const media = vscode.Uri.joinPath(this.context.extensionUri, 'media');
-    view.webview.options = { enableScripts: true, localResourceRoots: [media] };
-    view.webview.html = chatPage(view.webview, media);
-    view.webview.onDidReceiveMessage((message: unknown) => void this.receive(pageMessage(message)));
-    view.onDidChangeVisibility(() => this.handleVisibility(view.visible));
+    this.fill(view);
+    view.onDidChangeVisibility(() => this.handleVisibility(this.isShowing));
     view.onDidDispose(() => {
       this.view = undefined;
       this.session.unfollow();
@@ -83,10 +82,63 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     this.signal();
   }
 
+  /** Opens the chat as an editor tab. */
+  openInEditor(): void {
+    if (this.panel) {
+      this.panel.reveal();
+      return;
+    }
+    const media = vscode.Uri.joinPath(this.context.extensionUri, 'media');
+    const panel = vscode.window.createWebviewPanel('skirnir.chatPanel', 'Skírnir', vscode.ViewColumn.Active, {
+      enableScripts: true,
+      localResourceRoots: [media],
+      retainContextWhenHidden: true,
+    });
+    panel.iconPath = vscode.Uri.joinPath(media, 'threads.svg');
+    this.panel = panel;
+    this.fill(panel);
+    panel.onDidChangeViewState(() => this.handleVisibility(this.isShowing));
+    panel.onDidDispose(() => {
+      this.panel = undefined;
+      this.session.unfollow();
+    });
+  }
+
+  /** Shows the chat where the editor has room for it: the side bar, else an editor tab. */
+  async show(threadId?: string): Promise<void> {
+    if (await this.hasSideBar()) {
+      await vscode.commands.executeCommand('skirnir.chat.focus');
+    } else {
+      this.openInEditor();
+    }
+    if (threadId) {
+      this.session.show(threadId);
+    }
+  }
+
+  /** Editors that ignore the secondary side bar (some forks) never register the Chat view. */
+  async hasSideBar(): Promise<boolean> {
+    return (await vscode.commands.getCommands(true)).includes('skirnir.chat.focus');
+  }
+
+  private fill(host: vscode.WebviewView | vscode.WebviewPanel): void {
+    const { webview } = host;
+    const media = vscode.Uri.joinPath(this.context.extensionUri, 'media');
+    webview.options = { enableScripts: true, localResourceRoots: [media] };
+    webview.html = chatPage(webview, media);
+    webview.onDidReceiveMessage((message: unknown) => void this.receive(pageMessage(message)));
+  }
+
+  /** Sends a message to every place the chat is open. */
+  private async post(message: unknown): Promise<void> {
+    const hosts = [this.view, this.panel].flatMap((host) => (host ? [host] : []));
+    await Promise.all(hosts.map((host) => host.webview.postMessage(message)));
+  }
+
   /** From the editor or explorer menu: the selected code, or whole files, for the next message. */
   async add(uri?: vscode.Uri, uris?: readonly vscode.Uri[]): Promise<void> {
     await this.attachments.addFromMenu(uri, uris);
-    await vscode.commands.executeCommand('skirnir.chat.focus');
+    await this.show();
   }
 
   /** Asks for a folder and makes it a T3 project, so its threads can be listed and started here. */
@@ -105,7 +157,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   private get isShowing(): boolean {
-    return this.view?.visible ?? false;
+    return (this.view?.visible ?? false) || (this.panel?.visible ?? false);
   }
 
   /** Hidden, only the thread list is followed: enough to tell when an agent is waiting. */
@@ -121,7 +173,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   }
 
   private signal(): void {
-    this.notices.signal(this.view, this.session.connection ? this.session.visible() : []);
+    this.notices.signal(this.view, this.isShowing, this.session.connection ? this.session.visible() : []);
   }
 
   /** Messages from the page. Everything is checked against what we hold, not taken on trust. */
@@ -131,7 +183,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
     } catch (err) {
       const text = toError(err).message;
       this.output.appendLine(`[skirnir] Chat: ${text}`);
-      await this.view?.webview.postMessage({ type: 'problem', text });
+      await this.post({ type: 'problem', text });
       // Redraw, so a picker that couldn't be changed shows what the thread really has.
       this.draw();
     }
@@ -234,14 +286,14 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   private async findFiles(query: string): Promise<void> {
     const folder = currentFolder();
     const found = folder ? await workspaceFiles(folder) : [];
-    await this.view?.webview.postMessage({ type: 'files', query, files: matchFiles(found, query) });
+    await this.post({ type: 'files', query, files: matchFiles(found, query) });
   }
 
   /** Sends the page what to show. */
   private draw(): void {
     this.drawing ??= setTimeout(() => {
       this.drawing = undefined;
-      if (!this.view) {
+      if (!this.view && !this.panel) {
         return;
       }
       this.session.dropMissingThread();
@@ -258,7 +310,7 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
         savedChoice: this.context.workspaceState.get<Choice>(CHOICE_KEY),
         pending: this.attachments.list,
       });
-      void this.view.webview.postMessage({ type: 'state', state });
+      void this.post({ type: 'state', state });
     }, DRAW_MS);
   }
 }
