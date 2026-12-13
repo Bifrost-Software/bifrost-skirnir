@@ -2,6 +2,11 @@
 
 All notable changes to Skírnir.
 
+## 0.26.0 — 2026-12-13
+
+- The message box is one rounded box, as in other chat views: the text, attachments, a **+** (files) and a selection button, **Stop**/**Steer** while the agent works, and a round send button (its tooltip says whether it starts, queues or sends). The box takes the focus colour while you type.
+- The pickers (model, mode, where, access and the model's own settings) are outlined pills under the box and pack side by side instead of each stretching across a row. The new-thread box goes from four rows of filled lists to two.
+
 ## 0.25.0 — 2026-12-13
 
 - The chat looks more like the rest of VS Code: only the main action of a place (Send/Queue, Connect, Allow) is a filled button, the others are toolbar buttons with a hover highlight; the buttons use VS Code's own icons (codicons) instead of text symbols; your messages sit in a soft bubble; the message box has a separator above it; high contrast themes get explicit borders; and motion is off when the system asks for less. Colours already followed the theme and still do.

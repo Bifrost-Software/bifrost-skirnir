@@ -735,8 +735,9 @@
     drawQueue(state.queue ?? []);
     byId('working').hidden = !state.isWorking;
     byId('stop').hidden = !state.isWorking;
-    byId('send').textContent = !state.threadId ? 'Start' : state.isWorking ? 'Queue' : 'Send';
-    byId('send').title = state.isWorking ? 'Send this after the turn that is running (Enter)' : '';
+    const sendLabel = !state.threadId ? 'Start the thread' : state.isWorking ? 'Queue: send this after the turn that is running' : 'Send';
+    byId('send').title = `${sendLabel} (Enter)`;
+    byId('send').setAttribute('aria-label', sendLabel);
     byId('steer').hidden = !(state.threadId && state.isWorking);
     byId('picker').hidden = !state.picker;
     if (!state.picker) options.hidden = true;
