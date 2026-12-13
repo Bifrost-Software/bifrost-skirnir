@@ -559,3 +559,20 @@ footer select:hover:not(:disabled),
 header select:hover:not(:disabled) {
   border-color: var(--vscode-focusBorder);
 }
+
+/*
+ * Code colours. Webviews are not given the editor's token colours, so these are the theme's nearest colours for
+ * the same things (strings, numbers, keywords, types), which every theme sets, with VS Code's own defaults behind them.
+ */
+.tok-keyword { color: var(--vscode-debugTokenExpression-name, #c586c0); }
+.tok-string { color: var(--vscode-debugTokenExpression-string, #ce9178); }
+.tok-number { color: var(--vscode-debugTokenExpression-number, #b5cea8); }
+.tok-constant { color: var(--vscode-debugTokenExpression-boolean, #4e94ce); }
+.tok-type { color: var(--vscode-symbolIcon-classForeground, #ee9d28); }
+.tok-function { color: var(--vscode-symbolIcon-functionForeground, #b180d7); }
+.tok-property { color: var(--vscode-symbolIcon-propertyForeground, #9cdcfe); }
+.tok-variable { color: var(--vscode-symbolIcon-variableForeground, #75beff); }
+.tok-comment { color: var(--vscode-descriptionForeground); font-style: italic; }
+.tok-added { color: var(--vscode-gitDecoration-addedResourceForeground, #81b88b); }
+.tok-removed { color: var(--vscode-gitDecoration-deletedResourceForeground, #c74e39); }
+.tok-meta { color: var(--vscode-textLink-foreground); }

@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.27.0 — 2026-12-13
+
+- Code blocks in answers are coloured: keywords, strings, numbers, comments, constants, types and function calls, for JavaScript and TypeScript, Python, shell, Java/Kotlin/C#, C and C++, Go, Rust, Swift, SQL, JSON, YAML/TOML, CSS, HTML/XML and diffs. Code with no language, or in another one, stays plain, as does a block over 20,000 characters. VS Code does not give web views the editor's token colours, so the colours are the theme's nearest ones (the ones it uses for strings, numbers, keywords and types in the debugger and symbol icons); they follow the theme but will not match the editor exactly.
+
 ## 0.26.0 — 2026-12-13
 
 - The message box is one rounded box, as in other chat views: the text, attachments, a **+** (files) and a selection button, **Stop**/**Steer** while the agent works, and a round send button (its tooltip says whether it starts, queues or sends). The box takes the focus colour while you type.

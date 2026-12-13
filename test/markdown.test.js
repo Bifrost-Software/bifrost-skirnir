@@ -49,3 +49,9 @@ test('a code block is left as it is, also while it is still being written', () =
   assert.equal(draw('```js\n# not a heading\n```\nafter'), '<pre># not a heading</pre><div class="text">after</div>');
   assert.equal(draw('```\nhalf'), '<pre>half</pre>');
 });
+
+test('a code block with a known language is coloured, and one without is not', () => {
+  global.window.skirnirHighlight = require('../media/highlight') && global.window.skirnirHighlight;
+  assert.equal(draw('```js\nconst a = 1\n```'), '<pre><span class="tok-keyword">const</span> a = <span class="tok-number">1</span></pre>');
+  assert.equal(draw('```\nconst a = 1\n```'), '<pre>const a = 1</pre>');
+});
