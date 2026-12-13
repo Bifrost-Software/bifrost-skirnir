@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.32.0 — 2026-12-13
+
+- Sign In logs the editor's browser in to T3 first, every time. Before, it did so only the first time, and when the browser had lost its login (seen in VSCodium) the approval page asked for a sign-in code and kept **Approve** disabled until one was typed.
+
 ## 0.31.0 — 2026-12-13
 
 - The Skírnir output channel starts with a line naming the editor (its name, URI scheme, host and the VS Code version it is built on), to tell forks apart.
