@@ -2,7 +2,7 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: a chat tab and your threads, and T3's own page in VS Code's browser.",
-  "version": "0.34.0",
+  "version": "0.35.0",
   "publisher": "bifrost-software",
   "repository": {
     "type": "git",
@@ -242,6 +242,13 @@
           "icon": "media/threads.svg"
         }
       ],
+      "panel": [
+        {
+          "id": "skirnirPanel",
+          "title": "Skírnir",
+          "icon": "media/threads.svg"
+        }
+      ],
       "secondarySidebar": [
         {
           "id": "skirnirChat",
@@ -255,6 +262,14 @@
         {
           "id": "skirnir.threads",
           "name": "Threads"
+        }
+      ],
+      "skirnirPanel": [
+        {
+          "type": "webview",
+          "id": "skirnir.chatPanel",
+          "name": "Chat",
+          "when": "skirnir.chatInPanel"
         }
       ],
       "skirnirChat": [

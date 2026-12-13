@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.35.0 — 2026-12-13
+
+- In an editor that refuses views in the secondary side bar (Grok Build keeps it for its own agent and logs "View containers cannot be contributed to the Secondary Side Bar"), the chat now lives in the bottom panel, next to Problems and Terminal. Skírnir finds this out by checking whether the side bar view exists, not by the editor's name, which Grok Build still reports as Cursor. VS Code and VSCodium are unchanged. **Open Chat in Editor** still works everywhere.
+
 ## 0.34.0 — 2026-12-13
 
 - Clicking a thread in the thread list opens it in the chat (side bar, or an editor tab where the editor has no side bar), where you can reply, stop and approve. The read-only text of its messages is still there: right-click the thread and choose **Show Messages as Text**.

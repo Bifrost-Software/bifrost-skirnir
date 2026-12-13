@@ -14,7 +14,7 @@ Start a thread, watch it being written, and decide what the agent may do: approv
 
 1. Have an agent ready in T3 Code, such as Claude Code or Codex, installed and signed in.
 2. Have T3 Code itself: the desktop app or the `t3` command. Without either, Skírnir runs `npx -y t3@latest serve`, which needs [Node.js](https://nodejs.org) and downloads T3 from npm.
-3. Open a project folder in VS Code and open the **Skírnir** tab in the secondary side bar (`Ctrl+Alt+B` shows that bar). An editor with no secondary side bar (Grok's editor, for one) has no such tab: run **Skírnir: Open Chat in Editor** (or the chat button in the thread list's title bar) and the chat opens as an editor tab.
+3. Open a project folder in VS Code and open the **Skírnir** tab in the secondary side bar (`Ctrl+Alt+B` shows that bar). An editor that refuses views in the secondary side bar (Grok Build keeps it for its own agent) shows the chat in the bottom panel instead, next to Problems and Terminal. **Skírnir: Open Chat in Editor** (or the chat button in the thread list's title bar) opens it as an editor tab in any editor.
 4. Click **Start T3** if it is offered, then **Connect**.
 
 Open a folder first. A window with no folder, or a folder you have not trusted, is in Restricted Mode (see **Privacy and security**): the editor shows a banner, and Skírnir then ignores the folder's own Skírnir settings.
