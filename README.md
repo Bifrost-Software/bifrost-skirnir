@@ -85,7 +85,9 @@ The chat was last tested with T3 **0.1.15**.
 | System | Windows 11, by hand | macOS, Linux, by hand (see below) |
 | Where VS Code runs the code | Local folders | Remote SSH, WSL, Dev Containers (not tried by hand; see below) |
 | Agents | Claude Code, Codex | Cursor, OpenCode, Grok Build, ACP agents |
-| Editor | VS Code 1.150 (1.106 or newer is required) | Older releases, Cursor, VSCodium and other forks |
+| Editor | VS Code 1.150 (1.106 or newer is required); VSCodium, briefly (sign-in, thread list, the chat in the secondary side bar, New Thread); Grok Build (Cursor under its new name, VS Code 1.147), briefly (thread list, the chat in an Explorer pane) | Older releases, other forks |
+
+VSCodium and Grok Build were tried by hand for the sign-in, the lists and the chat opening, not with a full agent run. Both read their own copy of the extension list, which can lag behind a release (see **Getting started**).
 
 On macOS and Linux nobody has used Skírnir by hand yet. What does run there, on every change: the build, the lint, the unit tests, the extension started inside a real VS Code (its commands, views and the folder it follows), and ending a server the way Skírnir does, with what it started. The check against T3's own interface runs daily on Linux. Not covered there: the integrated browser command, T3's installer paths (`~/.local/bin/t3`) and a real agent session. If you try it, [tell us what you find](https://github.com/Bifrost-Software/bifrost-skirnir/issues/new/choose).
 
