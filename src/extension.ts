@@ -125,6 +125,7 @@ function chatCommands(chat: ChatView, withErrors: WithErrors): vscode.Disposable
   const { registerCommand } = vscode.commands;
   return [
     registerCommand('skirnir.disconnectChat', withErrors(() => chat.forget())),
+    registerCommand('skirnir.addFolderAsProject', withErrors(() => chat.addFolder())),
     registerCommand('skirnir.addToChat', withErrors((uri?: vscode.Uri, uris?: vscode.Uri[]) => chat.add(uri, uris))),
   ];
 }

@@ -15,6 +15,7 @@ const HEADER = `<header id="bar" hidden>
 <section id="threadPanel" hidden>
   <input id="search" type="search" placeholder="Search threads…" aria-label="Search threads">
   <select id="scope" hidden aria-label="Which folders' threads to list"></select>
+  <button id="addFolder" class="quiet" title="Make another folder a T3 project">＋ Add a folder as a project…</button>
   <div id="entries"></div>
 </section>`;
 

@@ -15,7 +15,7 @@ import { record, text } from './guards';
 import { ACCESS, Item, LiveConnection, MODES, ModelSelection, withPromptOptions } from './live';
 import { answersFor, approvalChoices, PageMessage } from './pageData';
 import { T3Server } from './server';
-import { environmentId } from './t3env';
+import { environmentId, samePath } from './t3env';
 
 /** The page's request, and the T3 command it stands for. */
 const MANAGE: Readonly<Record<string, { readonly type: string; readonly reason?: string }>> = {
@@ -76,6 +76,39 @@ export class ChatActions {
       await this.session.connection.command({ type: 'thread.snooze', threadId: known.id, snoozedUntil: until });
       this.output.appendLine(`[skirnir] Chat: thread ${known.id} snoozed until ${until}.`);
     }
+  }
+
+  /** Asks for a folder, because a webview can't, and adds it to T3 as a project. */
+  async addFolder(): Promise<void> {
+    const { connection } = this.session;
+    if (!connection) {
+      throw new Error('Not connected to T3. Open the chat tab and connect first.');
+    }
+    const [picked] =
+      (await vscode.window.showOpenDialog({
+        title: 'Add a folder as a T3 project',
+        openLabel: 'Add Project',
+        canSelectFolders: true,
+        canSelectFiles: false,
+        canSelectMany: false,
+        defaultUri: vscode.Uri.file(currentFolder() ?? ''),
+      })) ?? [];
+    if (!picked) {
+      return;
+    }
+    const root = picked.fsPath;
+    const title = root.split(/[\\/]/).filter(Boolean).pop() ?? root;
+    if ([...this.session.shell.projects.values()].some((p) => samePath(p.workspaceRoot, root))) {
+      void vscode.window.showInformationMessage(`“${title}” is already a T3 project.`);
+      return;
+    }
+    try {
+      await connection.call('projects.mutate', { commandId: randomUUID(), type: 'project.create', projectId: randomUUID(), title, workspaceRoot: root });
+    } catch (err) {
+      throw new Error(`T3 could not add “${title}”: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    }
+    this.output.appendLine(`[skirnir] Chat: added ${root} as a T3 project.`);
+    void vscode.window.showInformationMessage(`Added “${title}” to T3. Choose it in the thread list's folder menu.`);
   }
 
   /** Continues a thread in a new one: from its latest finished turn, or as a side chat that can be merged back. */

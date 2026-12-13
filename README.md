@@ -23,6 +23,7 @@ Start a thread, watch it being written, and decide what the agent may do: approv
 
 - Start a thread, choosing its model and access. Access is **Supervised** unless you change it.
 - Switch threads from the header: its title, **☰** for this folder's threads (pinned first, newest first, with a search box), **☆** to pin, **＋** for a new one. In the list you can also rename, snooze, settle and archive a thread; snoozed and settled ones sit under their own headings. A drop-down above the list picks **This folder**, **All projects**, or a single other folder, with how many of its threads wait for you: open one, reply, answer its questions. Your choice is kept while the tab is open. A thread waiting for you is marked, in any folder.
+- Add another folder as a T3 project from the thread list, without leaving VS Code.
 - Fork a thread from the list (⑂), from its latest finished turn or as a side chat.
 - In a Git folder, a new thread can work in the folder or in a worktree of its own made from a branch.
 - Type `@` in the message box to add a file of the folder by its path, or a thread by its title, which goes along as a reference the agent can read.
@@ -115,6 +116,7 @@ If you try one of these, [tell us what happened](https://github.com/Bifrost-Soft
 | Skírnir: Open in External Browser | T3's page in your normal browser |
 | Skírnir: Disconnect Chat | Forgets the chat tab's connection |
 | Skírnir: Sign In / Sign Out of Threads View | Manage the Threads view's sign-in |
+| Skírnir: Add Folder as T3 Project… | Makes a folder you pick a T3 project, through the chat's connection |
 | Skírnir: Show Server Output | T3's log. It contains login tokens |
 
 ## Settings

@@ -5,6 +5,7 @@
   const bar = byId('bar');
   const panel = byId('threadPanel');
   const search = byId('search');
+  byId('addFolder').addEventListener('click', () => post('addFolder'));
   let threads = [];
   /** Threads of other folders, listed when asked for. */
   let elsewhere = [];

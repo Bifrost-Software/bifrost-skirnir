@@ -2,6 +2,11 @@
 
 All notable changes to Skírnir.
 
+## 0.24.0 — 2026-12-13
+
+- **Add a folder as a project…** in the thread list (and as the command **Skírnir: Add Folder as T3 Project…**) makes any folder a T3 project over the chat's own connection, so it also works with `skirnir.serverUrl`. Its threads then show under the thread list's folder menu. A folder that is already a project, or missing, is refused with a message.
+- The daily T3 check also adds a project.
+
 ## 0.23.0 — 2026-12-13
 
 - Typing **@** also suggests your threads, by title. A mentioned thread goes with the message as a reference, as in T3's own message box, so the agent can read it. Files still go in as plain `@path` text.

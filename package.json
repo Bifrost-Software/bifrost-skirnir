@@ -2,7 +2,7 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: a chat tab and your threads, and T3's own page in VS Code's browser.",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "publisher": "bifrost-software",
   "repository": {
     "type": "git",
@@ -84,6 +84,11 @@
       {
         "command": "skirnir.showOutput",
         "title": "Show Server Output",
+        "category": "Skírnir"
+      },
+      {
+        "command": "skirnir.addFolderAsProject",
+        "title": "Add Folder as T3 Project…",
         "category": "Skírnir"
       },
       {
