@@ -48,7 +48,7 @@ const COMPOSER = `<footer id="composer" hidden>
 </footer>`;
 
 /** The page's scripts, in the order they load: chat.js uses what the others add. */
-const SCRIPTS = ['markdown.js', 'threadList.js', 'activity.js', 'complete.js', 'chat.js'];
+const SCRIPTS = ['highlight.js', 'markdown.js', 'threadList.js', 'activity.js', 'complete.js', 'chat.js'];
 
 export function chatPage(webview: vscode.Webview, media: vscode.Uri): string {
   const nonce = randomBytes(16).toString('base64');

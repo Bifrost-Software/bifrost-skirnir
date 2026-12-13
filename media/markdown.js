@@ -53,7 +53,11 @@
   function code(lines, i) {
     const body = run(lines, i + 1, (line) => !FENCE.test(line));
     // Past the closing fence; one still being written has none.
-    return [el('pre', undefined, body.join('\n')), i + body.length + 2];
+    const language = lines[i].replace(FENCE, '').trim().split(/\s+/)[0];
+    const pre = el('pre');
+    const pieces = window.skirnirHighlight ? window.skirnirHighlight.tokens(body.join('\n'), language) : [{ type: null, text: body.join('\n') }];
+    for (const piece of pieces) pre.append(piece.type ? el('span', `tok-${piece.type}`, piece.text) : piece.text);
+    return [pre, i + body.length + 2];
   }
 
   const cells = (line) => line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).map((cell) => cell.trim().replace(/\\\|/g, '|'));
