@@ -134,6 +134,7 @@ function threadCommands(threads: ThreadsView, withErrors: WithErrors): vscode.Di
   const { registerCommand } = vscode.commands;
   return [
     registerCommand('skirnir.signIn', withErrors(() => threads.signIn())),
+    registerCommand('skirnir.cancelSignIn', () => threads.cancelSignIn()),
     registerCommand('skirnir.signOut', withErrors(() => threads.signOut())),
     registerCommand('skirnir.refreshThreads', withErrors(() => threads.refresh())),
     registerCommand('skirnir.newThread', withErrors(() => threads.newThread())),
