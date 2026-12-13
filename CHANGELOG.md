@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.36.0 — 2026-12-13
+
+- Setting `skirnir.chatPlacement` (`auto`, `view`, `editor`) says where the chat opens when you click a thread, start a new one or a thread needs you. `auto` opens an editor tab in Cursor and Grok Build, which keep the secondary side bar for their own agent and show the chat in a narrow Explorer pane, and the chat view in other editors. `view` and `editor` force one or the other.
+
 ## 0.35.0 — 2026-12-13
 
 - In an editor that refuses views in the secondary side bar (Grok Build keeps it for its own agent and logs "View containers cannot be contributed to the Secondary Side Bar"), the chat now lives in the bottom panel, next to Problems and Terminal. Skírnir finds this out by checking whether the side bar view exists, not by the editor's name, which Grok Build still reports as Cursor. VS Code and VSCodium are unchanged. **Open Chat in Editor** still works everywhere.

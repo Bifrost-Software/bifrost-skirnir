@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const manifest = require('../package.json');
 
 /** Settings that are safe to take from any folder: they run nothing and point nowhere. */
-const HARMLESS = ['skirnir.keepServerRunning', 'skirnir.startupTimeoutSeconds'];
+const HARMLESS = ['skirnir.keepServerRunning', 'skirnir.startupTimeoutSeconds', 'skirnir.chatPlacement'];
 
 test('untrusted folders get limited support', () => {
   assert.equal(manifest.capabilities.untrustedWorkspaces.supported, 'limited');

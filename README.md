@@ -134,6 +134,7 @@ If you leave the three commands at their defaults and an installed `t3` exists (
 | `skirnir.addWorkspaceProject` | `true` | Adds the open folder as a T3 project. Not used with `skirnir.serverUrl`. A project you remove in T3 comes back the next time unless you turn this off |
 | `skirnir.projectCommand` | `npx -y t3@latest project add` | Use `t3 project add` if you changed `skirnir.command` to `t3 serve` |
 | `skirnir.passWorkspaceFolder` | `false` | Appends the folder path to the command, as the working folder for agent sessions |
+| `skirnir.chatPlacement` | `auto` | Where the chat opens from a thread click, **New Thread** or a waiting thread: `auto` is an editor tab in Cursor and Grok Build and the chat view elsewhere, `view` or `editor` force one |
 | `skirnir.serverUrl` | empty | Use a server you already run (e.g. `t3 up`) instead of starting one. Accepts a pairing link. **Connect** then asks you to paste one |
 | `skirnir.autoStart` | `false` | Start T3 when a workspace opens |
 | `skirnir.keepServerRunning` | `false` | Leave T3 running after VS Code closes (for phone access). **Stop Server** still stops one Skírnir started, even from a later window |
