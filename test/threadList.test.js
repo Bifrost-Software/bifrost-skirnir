@@ -117,14 +117,14 @@ test('snoozed and settled threads get their own headings and buttons to undo it'
   assert.match(text, /Snoozed/);
   assert.match(text, /Settled/);
   assert.doesNotMatch(text, /Recent/);
-  assert.match(text, /☀/);
-  assert.match(text, /↺/);
-  assert.match(text, /☾/);
-  assert.match(text, /✓/);
+  assert.match(text, /codicon-bell"/);
+  assert.match(text, /codicon-discard/);
+  assert.match(text, /codicon-bell-slash/);
+  assert.match(text, /codicon-check/);
 });
 
 test('every row has a fork button', () => {
   const into = global.document.createElement('div');
   draw(into, [thread('r'), thread('d', { isSettled: true })], { query: '', act: () => {} });
-  assert.equal(into.outline.split('⑂').length - 1, 2);
+  assert.equal(into.outline.split('codicon-repo-forked').length - 1, 2);
 });

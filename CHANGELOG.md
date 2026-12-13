@@ -2,6 +2,10 @@
 
 All notable changes to Skírnir.
 
+## 0.25.0 — 2026-12-13
+
+- The chat looks more like the rest of VS Code: only the main action of a place (Send/Queue, Connect, Allow) is a filled button, the others are toolbar buttons with a hover highlight; the buttons use VS Code's own icons (codicons) instead of text symbols; your messages sit in a soft bubble; the message box has a separator above it; high contrast themes get explicit borders; and motion is off when the system asks for less. Colours already followed the theme and still do.
+
 ## 0.24.0 — 2026-12-13
 
 - **Add a folder as a project…** in the thread list (and as the command **Skírnir: Add Folder as T3 Project…**) makes any folder a T3 project over the chat's own connection, so it also works with `skirnir.serverUrl`. Its threads then show under the thread list's folder menu. A folder that is already a project, or missing, is refused with a message.

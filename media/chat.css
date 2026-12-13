@@ -22,6 +22,7 @@ footer {
 }
 footer {
   flex-direction: column;
+  border-top: 1px solid var(--vscode-panel-border, transparent);
 }
 select {
   flex: 1;
@@ -111,8 +112,8 @@ main > * {
 .user {
   padding: 6px 10px;
   background: var(--vscode-input-background);
-  border: 1px solid var(--vscode-input-border, var(--vscode-widget-border, transparent));
-  border-radius: 6px;
+  border: 1px solid transparent;
+  border-radius: 8px;
 }
 .muted,
 #working {
@@ -244,9 +245,22 @@ button {
   border-radius: 4px;
   cursor: pointer;
 }
+/* Only the main action of a place is a filled button; the rest read as toolbar buttons. */
 button.quiet {
-  color: var(--vscode-button-secondaryForeground);
-  background: var(--vscode-button-secondaryBackground);
+  padding: 3px 6px;
+  color: var(--vscode-foreground);
+  background: transparent;
+  border: 1px solid transparent;
+}
+button.quiet:hover:not(:disabled) {
+  background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+}
+button:not(.quiet):hover:not(:disabled) {
+  background: var(--vscode-button-hoverBackground, var(--vscode-button-background));
+}
+.codicon {
+  font-size: 14px;
+  vertical-align: middle;
 }
 button:disabled {
   opacity: 0.5;
@@ -405,6 +419,27 @@ header {
   opacity: 0.75;
 }
 
+/* Chips for what goes with the next message: outlined, so they read as tags and not as toolbar buttons. */
+.chip {
+  border-color: var(--vscode-widget-border, var(--vscode-input-border, transparent));
+}
+
+/* High contrast themes draw every edge, as VS Code does. */
+body.vscode-high-contrast .user,
+body.vscode-high-contrast-light .user,
+body.vscode-high-contrast button.quiet,
+body.vscode-high-contrast-light button.quiet {
+  border-color: var(--vscode-contrastBorder);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
 /* A changed file: reads as a line of text, opens the diff when clicked. */
 button.linklike {
   display: block;
@@ -429,5 +464,13 @@ button.linklike:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--vscode-descriptionForeground);
+}
+
+#addFolder {
+  display: block;
+  width: 100%;
+  margin-bottom: 4px;
+  text-align: left;
   color: var(--vscode-descriptionForeground);
 }

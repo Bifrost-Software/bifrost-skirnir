@@ -595,7 +595,8 @@
     chips.hidden = !pending.length;
     chips.replaceChildren(
       ...pending.map((item) => {
-        const chip = button(`${item.label} ✕`, () => post('detach', { itemId: item.id }), 'quiet chip');
+        const chip = button(item.label, () => post('detach', { itemId: item.id }), 'quiet chip');
+        chip.append(' ', el('span', 'codicon codicon-close'));
         chip.title = `Remove ${item.label}`;
         return chip;
       })
@@ -679,7 +680,7 @@
     byId('title').textContent = open ? open.title : 'New thread';
     const pin = byId('pin');
     pin.hidden = !open;
-    pin.textContent = open?.isPinned ? '★' : '☆';
+    pin.replaceChildren(el('span', `codicon codicon-${open?.isPinned ? 'star-full' : 'star-empty'}`));
     pin.title = open?.isPinned ? 'Unpin this thread' : 'Pin this thread';
     // A thread that waits for you is flagged even while the list is closed.
     byId('history').classList.toggle('needs', [...threads, ...elsewhere].some((t) => t.hasRequest));
@@ -694,9 +695,11 @@
     const rows = queue.map((q) => {
       const row = el('div', 'row queued');
       row.append(el('span', 'queued-text', q.text || '(message)'));
-      row.append(button('✎', () => post('queueEdit', { itemId: q.runId }), 'quiet'));
-      row.append(button('▶', () => post('queueStart', { itemId: q.runId }), 'quiet'));
-      row.append(button('✕', () => post('queueRemove', { itemId: q.runId }), 'quiet'));
+      for (const [name, type] of [['edit', 'queueEdit'], ['play', 'queueStart'], ['close', 'queueRemove']]) {
+        const made = button('', () => post(type, { itemId: q.runId }), 'quiet');
+        made.append(el('span', `codicon codicon-${name}`));
+        row.append(made);
+      }
       const [edit, start, remove] = [...row.querySelectorAll('button')];
       edit.title = 'Edit this message';
       start.title = 'Send it now, ahead of the others';

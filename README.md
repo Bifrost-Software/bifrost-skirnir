@@ -148,3 +148,5 @@ If you leave the three commands at their defaults and an installed `t3` exists (
 ## Licence
 
 [MIT](LICENSE). T3 Code is a product of T3 Tools, Inc.; the names of agents and products belong to their owners.
+
+The icons are VS Code's [Codicons](https://github.com/microsoft/vscode-codicons) (CC-BY-4.0, MIT for the code), included in `media/` with their notice.
