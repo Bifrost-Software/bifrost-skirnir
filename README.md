@@ -19,7 +19,7 @@ Start a thread, watch it being written, and decide what the agent may do: approv
 
 Open a folder first. A window with no folder, or a folder you have not trusted, is in Restricted Mode (see **Privacy and security**): the editor shows a banner, and Skírnir then ignores the folder's own Skírnir settings.
 
-If your editor does not offer the newest version yet (editors other than VS Code read their own copy of the extension list, which can run hours behind), download `skirnir-<version>.vsix` from the [GitHub releases](https://github.com/Bifrost-Software/bifrost-skirnir/releases) and run **Extensions: Install from VSIX…** from the Command Palette. Reload the window afterwards. Every release has the file attached.
+If your editor does not offer the newest version yet, there are two usual reasons. Editors hold a new version back for a while before they install or offer it (settings `extensions.autoUpdateDelay`, and in VSCodium also `extensions.minReleaseAge`; setting them to `0` turns the wait off for all your extensions). And editors other than VS Code read their own copy of the extension list: Grok Build uses Cursor's gallery, which copies Open VSX and can run hours or more behind. Either way, download `skirnir-<version>.vsix` from the [GitHub releases](https://github.com/Bifrost-Software/bifrost-skirnir/releases) and run **Extensions: Install from VSIX…** from the Command Palette. Reload the window afterwards. Every release has the file attached.
 
 ## Chat tab
 
