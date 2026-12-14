@@ -9,15 +9,12 @@ export type ChatHome = 'sideBar' | 'panel';
 export type Placement = 'auto' | 'view' | 'editor';
 
 /**
- * Whether the chat opens as an editor tab instead of in its view. Cursor and Grok Build (still
- * called Cursor in its own name) keep the secondary side bar for their agent and move the chat
- * into a narrow Explorer pane, so there a tab is roomier. Elsewhere the view is used.
+ * Whether the chat opens as an editor tab instead of in its view. Only when asked for: the editor
+ * area stays free of panels by default, in every editor (Cursor and Grok Build show the view in an
+ * Explorer pane, where the Open Chat in Editor command is the way to a tab).
  */
-export function usesEditorTab(placement: Placement, appName: string): boolean {
-  if (placement !== 'auto') {
-    return placement === 'editor';
-  }
-  return /\b(cursor|grok)\b/i.test(appName);
+export function usesEditorTab(placement: Placement): boolean {
+  return placement === 'editor';
 }
 
 /** The command VS Code registers for a contributed view: its absence means the editor dropped it. */

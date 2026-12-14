@@ -2,7 +2,7 @@
   "name": "skirnir",
   "displayName": "Skírnir",
   "description": "Unofficial companion for T3 Code: a chat tab and your threads, and T3's own page in VS Code's browser.",
-  "version": "0.36.0",
+  "version": "0.37.0",
   "publisher": "bifrost-software",
   "repository": {
     "type": "git",
@@ -220,8 +220,8 @@
           "type": "string",
           "enum": ["auto", "view", "editor"],
           "enumDescriptions": [
-            "An editor tab in Cursor and Grok Build, the chat view elsewhere",
-            "Always the chat view (side bar, or bottom panel where the side bar is refused)",
+            "The chat view (side bar, or bottom panel where the side bar is refused)",
+            "The chat view, the same as auto",
             "Always an editor tab"
           ],
           "default": "auto",
