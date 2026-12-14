@@ -2,6 +2,11 @@
 
 All notable changes to Skírnir.
 
+## 0.37.0 — 2026-12-14
+
+- `skirnir.chatPlacement` `auto` now always opens the chat view, in every editor. The editor-tab default for Cursor and Grok Build (0.36.0) is gone, so the editor area stays free of panels; `editor` and the **Open Chat in Editor** command remain for those who want a tab.
+- The Skírnir output says where the chat opened and why ("Chat: opening the chat view (chatPlacement is auto).").
+
 ## 0.36.0 — 2026-12-13
 
 - Setting `skirnir.chatPlacement` (`auto`, `view`, `editor`) says where the chat opens when you click a thread, start a new one or a thread needs you. `auto` opens an editor tab in Cursor and Grok Build, which keep the secondary side bar for their own agent and show the chat in a narrow Explorer pane, and the chat view in other editors. `view` and `editor` force one or the other.

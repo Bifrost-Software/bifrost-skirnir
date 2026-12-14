@@ -111,7 +111,9 @@ export class ChatView implements vscode.WebviewViewProvider, vscode.Disposable {
   /** Shows the chat where the editor has room for it: the side bar, the bottom panel, else an editor tab. */
   async show(threadId?: string): Promise<void> {
     const placement = vscode.workspace.getConfiguration('skirnir').get<Placement>('chatPlacement', 'auto');
-    if (usesEditorTab(placement, vscode.env.appName)) {
+    const isTab = usesEditorTab(placement);
+    this.output.appendLine(`[skirnir] Chat: opening the ${isTab ? 'editor tab' : 'chat view'} (chatPlacement is ${placement}).`);
+    if (isTab) {
       this.openInEditor();
     } else {
       await this.showView();

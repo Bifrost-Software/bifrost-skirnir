@@ -21,14 +21,8 @@ test('each home brings its own view forward', () => {
   assert.equal(focusCommand('panel'), 'skirnir.chatPanel.focus');
 });
 
-test('auto opens an editor tab in Cursor and Grok Build, the view elsewhere', () => {
-  assert.equal(usesEditorTab('auto', 'Cursor'), true);
-  assert.equal(usesEditorTab('auto', 'Grok Build'), true);
-  assert.equal(usesEditorTab('auto', 'Visual Studio Code'), false);
-  assert.equal(usesEditorTab('auto', 'VSCodium'), false);
-});
-
-test('view and editor force the choice whatever the editor is called', () => {
-  assert.equal(usesEditorTab('view', 'Cursor'), false);
-  assert.equal(usesEditorTab('editor', 'Visual Studio Code'), true);
+test('auto and view open the chat view, only editor opens an editor tab', () => {
+  assert.equal(usesEditorTab('auto'), false);
+  assert.equal(usesEditorTab('view'), false);
+  assert.equal(usesEditorTab('editor'), true);
 });
